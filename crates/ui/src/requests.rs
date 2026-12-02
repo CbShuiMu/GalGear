@@ -42,6 +42,8 @@ pub(crate) enum Pending {
     Language,
     Cover,
     CoverOptions,
+    HomeLogos(String),
+    HomeLogoSave(String),
     Launch,
     Open,
     History(String),
@@ -115,6 +117,7 @@ impl Pending {
                 | Pending::SearchMetadata(..)
                 | Pending::TitleRefresh(..)
                 | Pending::CoverOptions
+                | Pending::HomeLogos(_)
                 | Pending::Resources(_)
                 | Pending::SelectMetadata
                 | Pending::Enrich

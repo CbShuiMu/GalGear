@@ -86,6 +86,10 @@ pub fn resolve(id: u32, success: bool, payload: &str) {
             paint(&app);
             return;
         }
+        if crate::home_logo::resolve(&mut app, &kind, id, success, payload) {
+            paint(&app);
+            return;
+        }
         if matches!(kind, Pending::CoverOptions) {
             cover_picker::resolve(&mut app, id, success, payload);
             paint(&app);
@@ -153,6 +157,8 @@ pub fn resolve(id: u32, success: bool, payload: &str) {
                     | Pending::LocalPatchList(_)
                     | Pending::LocalPatchApply(..)
                     | Pending::CoverOptions
+                    | Pending::HomeLogos(_)
+                    | Pending::HomeLogoSave(_)
                     | Pending::SetupExecutable(_)
                     | Pending::SetupBatch(_)
                     | Pending::SetupSave(_) => {}

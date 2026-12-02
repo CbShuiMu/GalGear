@@ -6,6 +6,14 @@ let selectedGame = null;
 let observedShelf = null;
 let shelfObserver = null;
 let alignmentFrame = 0;
+let logoDispatch = null;
+
+function syncTitleLogo(button) {
+  if (!button) return;
+  const image = button.querySelector('.home-title-logo');
+  // 保留文字，直到当前图像真正加载成功；缓存命中与加载失败使用同一规则。
+  button.dataset.logoReady = String(!!image?.complete && image.naturalWidth > 0 && image.naturalHeight > 0);
+}
 
 const reducedMotion = matchMedia('(prefers-reduced-motion:reduce)');
 let detailTransition = null;
@@ -182,6 +190,14 @@ function alignSelection(game, animate) {
 }
 
 export function syncHomePresentation() {
+  const title = document.querySelector('.home-title-button');
+  syncTitleLogo(title);
+  if (title?.dataset.logoLoad && logoDispatch) {
+    const id = title.dataset.logoLoad;
+    queueMicrotask(() => {
+      if (title.isConnected && title.dataset.logoLoad === id) logoDispatch(id);
+    });
+  }
   const shelf = document.querySelector('.home-shelf');
   if (shelf !== observedShelf) {
     shelfObserver?.disconnect();
@@ -203,6 +219,12 @@ export function syncHomePresentation() {
 }
 
 export function installHomeNavigation(dispatch, ready) {
+  logoDispatch = id => { if (ready()) dispatch('home-logo-load', id); };
+  for (const type of ['load', 'error']) {
+    document.addEventListener(type, event => {
+      if (event.target.matches?.('.home-title-logo')) syncTitleLogo(event.target.closest('.home-title-button'));
+    }, true);
+  }
   const select = game => {
     // Focus can be restored during a Rust render, so dispatch after that borrow ends.
     queueMicrotask(() => {
@@ -277,4 +299,6 @@ export function installHomeNavigation(dispatch, ready) {
     move(direction);
     wheelDelta = 0;
   }, {passive:false});
+  // WASM 的首屏可能先于监听器安装完成，需为已经渲染的标题补一次同步。
+  syncHomePresentation();
 }

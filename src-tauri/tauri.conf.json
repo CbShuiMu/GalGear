@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "GalGear",
-  "version": "0.6.7",
+  "version": "0.6.8",
   "identifier": "com.galgear.desktop",
   "build": {
     "frontendDist": "../dist"
@@ -23,7 +23,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: http://galgear-cover.localhost galgear-cover: http://galgear-icon.localhost galgear-icon: http://galgear-background.localhost galgear-background: https://t.vndb.org https://s.vndb.org https://lain.bgm.tv https://store.ymgal.games https://image.kungal.iloveren.link https://img.achost.top https://2dfmax.top https://2dfdf.de https://2dfan.com https://fan2d.top https://acgfan.top; connect-src ipc: http://ipc.localhost 'self'; object-src 'none'; base-uri 'self'"
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: http://galgear-logo.localhost galgear-logo: https://shared.steamstatic.com http://galgear-cover.localhost galgear-cover: http://galgear-icon.localhost galgear-icon: http://galgear-background.localhost galgear-background: https://t.vndb.org https://s.vndb.org https://lain.bgm.tv https://store.ymgal.games https://image.kungal.iloveren.link https://img.achost.top https://2dfmax.top https://2dfdf.de https://2dfan.com https://fan2d.top https://acgfan.top; connect-src ipc: http://ipc.localhost 'self'; object-src 'none'; base-uri 'self'"
     }
   },
   "bundle": {

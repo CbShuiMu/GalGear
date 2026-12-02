@@ -19,6 +19,7 @@ pub(crate) struct App {
     pub(crate) library_import: crate::library_import::State,
     pub(crate) page: String,
     pub(crate) home_selected: Option<String>,
+    pub(crate) home_logo: crate::home_logo::State,
     pub(crate) settings: Settings,
     pub(crate) catalog: Catalog,
     pub(crate) config_path: String,
@@ -67,6 +68,7 @@ impl Default for App {
             shortcut_picker: Default::default(),
             page: "home".into(),
             home_selected: None,
+            home_logo: Default::default(),
             settings: Settings {
                 card_size: 200,
                 font_size: 16,

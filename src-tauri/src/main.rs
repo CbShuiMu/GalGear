@@ -8,6 +8,7 @@ mod bundled_tools;
 mod cloud_commands;
 mod collections;
 mod covers;
+mod home_logos;
 mod cover_art;
 mod data_sources;
 mod route_window;

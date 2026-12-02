@@ -20,6 +20,7 @@ mod game_setup;
 mod launcher_picker;
 mod icons;
 mod home;
+mod home_logo;
 mod game_actions;
 mod library;
 mod library_import;

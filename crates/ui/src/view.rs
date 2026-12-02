@@ -21,6 +21,8 @@ pub(crate) fn network_activities(app: &App) -> Vec<String> {
             Pending::Cloud(crate::cloud::Request::Test) => "cloud.test",
             Pending::SearchMetadata(..) => "network.metadata_search",
             Pending::CoverOptions => "cover.loading",
+            Pending::HomeLogos(_) => "logo.loading",
+            Pending::HomeLogoSave(_) => "logo.saving",
             Pending::Cover => "cover.saving",
             Pending::SelectMetadata => "network.metadata_fetch",
             Pending::Resources(_) => "network.patches",
@@ -146,6 +148,7 @@ pub(crate) fn paint(app: &App) {
     {
         detail(&mut html, app, game);
     }
+    crate::home_logo::render(&mut html, app);
     library::dialog(&mut html, app);
     crate::library_import::render(&mut html, app);
     context_menu::render(&mut html, app);

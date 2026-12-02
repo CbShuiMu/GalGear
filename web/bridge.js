@@ -15,7 +15,7 @@ import {installHomeNavigation, syncHomePresentation, captureHomeDetailCover, syn
 function nativeAssetUrls(text) {
   const convert = window.__TAURI__?.core?.convertFileSrc;
   if (!convert) return text;
-  return text.replace(/http:\/\/(galgear-(?:cover|icon|background))\.localhost\//g,
+  return text.replace(/http:\/\/(galgear-(?:cover|icon|background|logo))\.localhost\//g,
     (_, protocol) => convert('', protocol));
 }
 

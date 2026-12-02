@@ -4,6 +4,7 @@ const vm = require('node:vm');
 const {test} = require('node:test');
 
 const source = fs.readFileSync('web/bridge.js', 'utf8');
+const assetUrls = source.slice(source.indexOf('function nativeAssetUrls('), source.indexOf('let wasmReady'));
 const listener = source.slice(source.indexOf("    await window.__TAURI__.event.listen('cover-enhanced'"), source.indexOf("    await window.__TAURI__.event.listen('enrichment-progress'"));
 
 async function fixture(selected, fail = false, defer = false) {
@@ -23,7 +24,7 @@ async function fixture(selected, fail = false, defer = false) {
     ui: {cover_enhanced: data => applied.push(JSON.parse(data))},
     console: {warn() {}},
   });
-  await vm.runInContext(`(async () => {${listener}})()`, context);
+  await vm.runInContext(`${assetUrls}; (async () => {${listener}})()`, context);
   const payload = {id: 'game', previous_cover: 'old', cover: 'cover', cover_artwork: {background: 'background'}};
   const completed = handler({payload});
   if (!defer) await completed;
@@ -54,4 +55,13 @@ test('failed preload retains the current artwork and reports the failure', async
   const app = await fixture('game', true);
   assert.deepEqual(app.applied, []);
   assert.equal(app.errors.length, 1);
+});
+
+
+test('native asset conversion supports cached logos and keeps existing image protocols', () => {
+  const context = vm.createContext({window:{__TAURI__:{core:{convertFileSrc:(_,protocol)=>`${protocol}://localhost/`}}}});
+  const convert = vm.runInContext(`${assetUrls}; nativeAssetUrls`, context);
+  for (const protocol of ['logo','cover','icon','background']) {
+    assert.equal(convert(`http://galgear-${protocol}.localhost/key`), `galgear-${protocol}://localhost/key`);
+  }
 });

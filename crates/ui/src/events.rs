@@ -253,6 +253,7 @@ pub fn dispatch(action: &str, value: &str) {
             || crate::media_extract::dispatch(&mut app, action)
             || crate::launcher_picker::dispatch(&mut app, action, value)
             || game_setup::dispatch(&mut app, action, value)
+            || crate::home_logo::dispatch(&mut app, action, value)
             || cover_picker::dispatch(&mut app, action, value)
             || local_patches::dispatch(&mut app, action, value)
             || crate::library_import::dispatch(&mut app, action, value).is_some()

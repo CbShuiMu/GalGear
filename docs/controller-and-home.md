@@ -6,6 +6,10 @@
 
 竖封面背景与窗口等高、贴右显示，以全幅模糊延展、与原图对齐的模糊层及清晰原图逐层衔接；清晰层渐隐的结束位置由原图宽度的 44% 微调到 38%，使模糊过渡稍向左移；横封面铺满背景。首页不加载用户自定义背景，其他页面仍使用保存的背景设置。海报列直接置于顶部，不显示额外游戏库入口、滚动条、页首标题、故事提示或手柄提示。可启动游戏、打开详情、管理收藏或切换通关状态。首页和详情按收藏、通关排列图标，复用游戏卡片悬停区样式；详情图标放在游戏配置按钮右侧，首页紧随其后显示“最近游玩 {上次启动日期}”，未玩过时显示“尚未游玩”。已通关的游戏卡片在非悬停状态右上角显示黄色实心奖杯，悬停或键盘聚焦时隐藏。完整游戏列表从侧边栏的游戏库入口进入。
 
+首页作品标题优先显示 Steam `library_logo`，按界面语言选择并优先使用该语言的 `image2x` 高清版本；Logo 保留透明度与原始比例，显示区域随窗口高度缩放，最大 520 × 180px。文字标题会保留到图片实际加载成功；未匹配、无 Logo、离线首次查询或图片加载失败时继续显示文字。点击 Logo 或文字标题可打开与封面选择器一致的弹窗，查看各语言和分辨率候选、实际图片尺寸，并保存当前选择。键盘和手柄可聚焦标题、选择候选及关闭弹窗，关闭后恢复焦点。
+
+Steam 身份优先来自本地 AppID／安装清单及资料中的 Steam 链接；否则用作品名与已有别名搜索，只接受唯一的完整名称匹配，不猜测续作。SteamDB 没有公开 API，元数据通过 [SteamCMD API](https://www.steamcmd.net/) 读取 SteamDB 同源的 `app_info.common.library_assets_full.library_logo`，图片来自 Steam CDN。候选成功缓存一周，未匹配缓存一天，查询错误不记作空结果；弹窗中的“重新查找”可刷新。图片原样缓存在应用数据目录 `logos/`，手动选择以 `home_logo_overrides` 原子保存，与资料关联和封面独立；旧配置默认没有覆盖。查询在后台进行，快速切换最多派发一个自动查询，迟到结果按作品身份隔离；重新匹配或永久移除条目后不会误用原作品的 Logo。
+
 设置的外观选项新增「白色」配色，独立于原有粉色、白粉配色，并可搭配亮色或暗色模式。
 
 首页背景同时只解码一张封面，快速切换时仅保留最新的等待目标；横封面不创建额外模糊图层，离开首页时释放未完成的图片请求和动画。资料确认、游戏库及编辑弹窗使用遮罩与不透明底色，避免在首页背景上叠加整窗模糊；普通卡片仅在使用自定义背景时保留背景模糊。主题切换回调校验渲染顺序，防止延迟回调把已经更新的界面覆盖为旧内容。
@@ -50,11 +54,17 @@ DOM 重排为尚未使用的同级节点建立索引，避免大列表排序时�
 
 ```powershell
 cargo test --workspace --all-targets --locked
-node --test scripts/test-gamepad.mjs scripts/test-library-drag.cjs scripts/test-home-backdrop.cjs scripts/test-render-transitions.cjs scripts/test-render-reconcile.cjs scripts/test-cover-preload.cjs
+node --test scripts/test-home-logo.cjs scripts/test-gamepad.mjs scripts/test-library-drag.cjs scripts/test-home-backdrop.cjs scripts/test-render-transitions.cjs scripts/test-render-reconcile.cjs scripts/test-cover-preload.cjs
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ./scripts/build-frontend.ps1
 node --test scripts/test-playtime.mjs
 cargo build -p galgear --locked
+```
+
+Logo 原生隔离验证（仅临时配置、PNG 与独立 WebView profile）：
+
+```powershell
+cargo test -p galgear --locked native_home_logo_selection_fallback_focus_and_persistence -- --ignored --test-threads=1
 ```
 
 ## 详情标签删除

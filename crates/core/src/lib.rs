@@ -29,6 +29,7 @@ pub mod saves;
 pub mod scanner;
 pub mod screenshots;
 pub mod snapshots;
+pub mod steam;
 pub mod tags;
 pub mod unlock;
 pub mod updates;
@@ -48,6 +49,8 @@ pub struct Settings {
     pub version: u32,
     pub library_folders: Vec<String>,
     pub cover_overrides: BTreeMap<String, String>,
+    /// 用户选择的首页 Steam Logo URL；旧配置默认为空。
+    pub home_logo_overrides: BTreeMap<String, String>,
     pub card_size: u32,
     /// 游戏库卡面档位；旧配置保持 normal，独立于历史封面缩放设置。
     pub library_card_size: String,
@@ -115,6 +118,7 @@ impl Default for Settings {
             version: 1,
             library_folders: Vec::new(),
             cover_overrides: BTreeMap::new(),
+            home_logo_overrides: BTreeMap::new(),
             card_size: 200,
             library_card_size: "normal".into(),
             library_display_mode: "poster".into(),

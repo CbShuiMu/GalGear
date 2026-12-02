@@ -5371,5 +5371,75 @@
     "zh-CN": "此启动选项目前只支持 Windows。",
     "ja-JP": "この起動オプションは現在 Windows のみ対応しています。",
     "en-US": "This launch option currently requires Windows."
+  },
+  "logo.change": {
+    "zh-CN": "更换标题 Logo",
+    "ja-JP": "タイトルロゴを変更",
+    "en-US": "Change title logo"
+  },
+  "logo.change_named": {
+    "zh-CN": "更换《{name}》的标题 Logo",
+    "ja-JP": "「{name}」のタイトルロゴを変更",
+    "en-US": "Change the title logo for {name}"
+  },
+  "logo.source": {
+    "zh-CN": "Steam 作品 Logo · 优先使用高清图片",
+    "ja-JP": "Steam の作品ロゴ · 高解像度を優先",
+    "en-US": "Steam game logos · High resolution preferred"
+  },
+  "logo.loading": {
+    "zh-CN": "正在查找 Steam Logo…",
+    "ja-JP": "Steam ロゴを検索中…",
+    "en-US": "Finding Steam logos…"
+  },
+  "logo.saving": {
+    "zh-CN": "正在保存标题 Logo…",
+    "ja-JP": "タイトルロゴを保存中…",
+    "en-US": "Saving title logo…"
+  },
+  "logo.empty": {
+    "zh-CN": "未找到对应作品的 Steam Logo，将继续显示文字标题。",
+    "ja-JP": "対応する Steam ロゴが見つかりません。タイトルをテキストで表示します。",
+    "en-US": "No matching Steam logo found. The text title will remain."
+  },
+  "logo.saved": {
+    "zh-CN": "标题 Logo 已更换",
+    "ja-JP": "タイトルロゴを変更しました",
+    "en-US": "Title logo updated"
+  },
+  "logo.changed": {
+    "zh-CN": "作品资料已变化，请刷新后重新选择 Logo。",
+    "ja-JP": "作品情報が変更されました。更新してロゴを選び直してください。",
+    "en-US": "Game metadata changed. Refresh and select a logo again."
+  },
+  "logo.refresh": {
+    "zh-CN": "重新查找",
+    "ja-JP": "再検索",
+    "en-US": "Search again"
+  },
+  "logo.schinese": {
+    "zh-CN": "简体中文",
+    "ja-JP": "簡体字中国語",
+    "en-US": "Simplified Chinese"
+  },
+  "logo.tchinese": {
+    "zh-CN": "繁体中文",
+    "ja-JP": "繁体字中国語",
+    "en-US": "Traditional Chinese"
+  },
+  "logo.japanese": {
+    "zh-CN": "日文",
+    "ja-JP": "日本語",
+    "en-US": "Japanese"
+  },
+  "logo.english": {
+    "zh-CN": "英文",
+    "ja-JP": "英語",
+    "en-US": "English"
+  },
+  "logo.select": {
+    "zh-CN": "使用此 Logo：{name}",
+    "ja-JP": "このロゴを使用：{name}",
+    "en-US": "Use this logo: {name}"
   }
 }

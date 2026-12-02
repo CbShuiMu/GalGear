@@ -59,6 +59,15 @@ fn builder() -> tauri::Builder<tauri::Wry> {
                 .body(bytes.unwrap_or_default())
                 .expect("Static icon response")
         })
+        .register_uri_scheme_protocol("galgear-logo", |context, request| {
+            let key = request.uri().path().trim_start_matches('/');
+            let cache = context
+                .app_handle()
+                .state::<crate::startup::Startup>()
+                .data_dir
+                .join("logos");
+            crate::home_logos::response(&cache, key)
+        })
         .register_uri_scheme_protocol("galgear-cover", |context, request| {
             let id = request.uri().path().trim_start_matches('/');
             let bytes = if id.len() == 64 && id.bytes().all(|c| c.is_ascii_hexdigit()) {
@@ -272,6 +281,8 @@ fn builder() -> tauri::Builder<tauri::Wry> {
             preferences::set_language,
             covers::choose_cover,
             covers::source_covers,
+            crate::home_logos::home_logos,
+            crate::home_logos::select_home_logo,
             covers::select_source_cover,
             tools::open_game_folder,
             tools::launch_game,

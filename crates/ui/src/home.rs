@@ -65,7 +65,7 @@ pub(crate) fn render(html: &mut String, app: &App) {
             html.push_str("</span></button>");
         }
         html.push_str(r#"</div><div class="home-feature" data-render-key="home-feature"><div class="home-copy">"#);
-        let _ = write!(html, "<h2>{}</h2>", esc(&game.title));
+        crate::home_logo::title(html, app, game);
         if let Some(metadata) = &game.metadata {
             let _ = write!(
                 html,
