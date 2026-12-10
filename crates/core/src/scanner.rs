@@ -402,9 +402,7 @@ fn skip_folder(name: &str) -> bool {
             | "node_modules"
             | ".git"
             | "image"
-    ) || ["补丁", "crack", "patch", "破解", "解压码"]
-        .iter()
-        .any(|s| lower.contains(s))
+    ) || ["crack", "patch"].iter().any(|s| lower.contains(s))
         || lower.starts_with('.')
 }
 
@@ -606,6 +604,36 @@ mod tests {
     }
 
     #[test]
+    fn chinese_release_notes_in_folder_names_do_not_hide_games() {
+        let temp = tempfile::tempdir().unwrap();
+        let names = [
+            "樱花，萌放 v1.08(已打H补丁)",
+            "游戏（已破解）",
+            "游戏（解压码1234）",
+        ];
+        for name in names {
+            file(&temp.path().join(name).join("game.exe"));
+        }
+        let settings = Settings {
+            library_folders: vec![display_path(temp.path())],
+            ..Default::default()
+        };
+        let full = scan(&settings);
+        let incremental = scan_incremental(&settings, &full, &AtomicBool::new(false), &mut |_| {});
+        for result in [&full, &incremental] {
+            assert_eq!(result.games.len(), names.len());
+            for name in names {
+                let executable = display_path(&temp.path().join(name).join("game.exe"));
+                assert!(result.games.iter().any(|game| {
+                    game.title == name && game.executable.as_deref() == Some(executable.as_str())
+                }));
+            }
+            assert_eq!(result.units_total, names.len());
+            assert_eq!(result.units_completed, result.units_total);
+        }
+    }
+
+    #[test]
     fn resource_free_imports_keep_executable_priority_and_tool_filtering() {
         let temp = tempfile::tempdir().unwrap();
         let cases: &[(&[&str], Option<&str>)] = &[
@@ -750,9 +778,9 @@ mod tests {
         file(&tmp.path().join("8Episode/作一/安装目录/AdvHD.exe"));
         file(&tmp.path().join("8Episode/作一/安装目录/data.arc"));
         file(&tmp.path().join("8Episode/作一/光盘/GAME.ISO"));
-        file(&tmp.path().join("8Episode/作一/免DVD补丁/AdvHD.exe"));
+        file(&tmp.path().join("8Episode/作一/crack/AdvHD.exe"));
         file(&tmp.path().join("8Episode/作二/光盘/DISC.mdf"));
-        file(&tmp.path().join("8Episode/作二/修正补丁/setup.exe"));
+        file(&tmp.path().join("8Episode/作二/patch/setup.exe"));
         let settings = Settings {
             library_folders: vec![display_path(tmp.path())],
             ..Default::default()
@@ -760,7 +788,14 @@ mod tests {
         let result = scan(&settings);
         assert_eq!(result.games.len(), 2);
         let first = result.games.iter().find(|g| g.title == "安装目录").unwrap();
-        assert!(!first.executable.as_ref().unwrap().contains("补丁"));
+        assert_eq!(
+            first.executable.as_deref().map(Path::new),
+            Some(
+                tmp.path()
+                    .join("8Episode/作一/安装目录/AdvHD.exe")
+                    .as_path()
+            )
+        );
         assert!(!result.games.iter().any(|g| g.title == "作二"));
     }
 

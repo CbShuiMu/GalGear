@@ -36,6 +36,8 @@ Choose an interface language on the first run. GalGear sets the default metadata
 2. After scanning, choose a metadata source and matching title for each game. You can pick its executable on first launch. Use **Batch change** to set a source for the list, then **Auto scrape** to find candidates. The notification shows progress and the number of unmatched or failed games. Select **Stop scraping** to end the run. Scroll through the review table to check matches before saving. Later runs skip confirmed games.
 3. Open the game details, check the launch configuration, and launch the game. To enable automatic backups, first launch the game and create a save.
 
+Scanning identifies games from executables that pass the tool filter, without requiring specific resource file extensions. Chinese release notes such as “补丁”, “破解”, or “解压码” in a game folder name do not by themselves exclude the folder. Existing filters for English tool folder names, `crack`/`patch` keywords, and dot-prefixed folders still apply.
+
 ## ✨ Features
 
 The table includes Windows features. See [Linux platform coverage (Chinese)](docs/linux.md#当前边界).
