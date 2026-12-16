@@ -180,6 +180,25 @@ pub fn resolve(id: u32, success: bool, payload: &str) {
                         app.choices.open = None;
                         show_toast(&mut app, Message::new("notice.saved"), false);
                     }
+                    Pending::BlockedFolders(root) => {
+                        let paths = serde_json::from_str(payload).map_err(|e| e.to_string())?;
+                        app.library.dialog = Some(library::Dialog::BlockedFolders { root, paths });
+                    }
+                    Pending::BlockFolder | Pending::RestoreFolders => {
+                        let data: crate::models::RemovedLibrary =
+                            serde_json::from_str(payload).map_err(|e| e.to_string())?;
+                        apply_settings(&mut app, data.settings, id);
+                        playtime::replace_catalog(&mut app.catalog, data.catalog);
+                        if matches!(kind, Pending::RestoreFolders) {
+                            app.library.dialog = None;
+                            crate::startup::refresh_library(&mut app);
+                        } else {
+                            show_toast(&mut app, Message::new("setup.folder_blocked"), false);
+                        }
+                        if let Some(warning) = data.warning {
+                            show_toast(&mut app, warning, true);
+                        }
+                    }
                     Pending::Excluded => {
                         app.library.excluded =
                             serde_json::from_str(payload).map_err(|e| e.to_string())?;

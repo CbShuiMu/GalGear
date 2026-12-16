@@ -85,3 +85,27 @@ export function installSetupScroll(update) {
   }, true);
   return schedule;
 }
+
+// 仅在保存成功后淡出。用实际布局差值补位，兼容虚拟列表、滚动到底和弹窗高度变化。
+export async function animateBlockedRow(id, commit) {
+  const rows = () => [...document.querySelectorAll('.setup-table [data-setup-game]')];
+  const row = rows().find(node => node.dataset.setupGame === id);
+  if (!row || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches || !row.animate) {
+    commit();
+    return;
+  }
+  const exit = row.animate([{opacity:1}, {opacity:0, transform:'translateX(12px)'}],
+    {duration:135, easing:'ease-in', fill:'forwards'});
+  await Promise.race([exit.finished.catch(() => {}), new Promise(done => setTimeout(done, 220))]);
+  const positions = new Map(rows().map(node => [node.dataset.setupGame, node.getBoundingClientRect().top]));
+  commit();
+  exit.cancel();
+  for (const node of rows()) {
+    const oldTop = positions.get(node.dataset.setupGame);
+    if (oldTop == null) continue;
+    const dy = oldTop - node.getBoundingClientRect().top;
+    if (Math.abs(dy) > 0.5) node.animate(
+      [{transform:'translateY(' + dy + 'px)'}, {transform:'translateY(0)'}],
+      {duration:210, easing:'cubic-bezier(.2,.75,.25,1)'});
+  }
+}

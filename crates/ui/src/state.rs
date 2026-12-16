@@ -82,6 +82,8 @@ impl Default for App {
                 ai_provider: crate::models::default_ai_provider(),
                 metadata_provider: default_source(),
                 show_collections: true,
+                switch_sound_enabled: true,
+                switch_sound_volume: crate::models::default_switch_volume(),
                 show_patches: true,
                 ..Default::default()
             },

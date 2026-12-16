@@ -3144,6 +3144,46 @@
     "ja-JP": "除外した項目を復元",
     "en-US": "Restore removed entries"
   },
+  "library.blocked": {
+    "zh-CN": "已屏蔽文件夹",
+    "ja-JP": "ブロックしたフォルダー",
+    "en-US": "Blocked folders"
+  },
+  "library.blocked_empty": {
+    "zh-CN": "此游戏库没有已屏蔽的文件夹。",
+    "ja-JP": "このライブラリにブロックしたフォルダーはありません。",
+    "en-US": "No folders are blocked in this library."
+  },
+  "library.unblock_all": {
+    "zh-CN": "全部恢复",
+    "ja-JP": "すべて復元",
+    "en-US": "Restore all"
+  },
+  "setup.block_title": {
+    "zh-CN": "屏蔽此文件夹？",
+    "ja-JP": "このフォルダーをブロックしますか？",
+    "en-US": "Block this folder?"
+  },
+  "setup.block_hint": {
+    "zh-CN": "今后扫描将跳过此文件夹及其子目录。不会删除任何文件，可在设置 → 游戏库 → 已屏蔽文件夹中恢复。",
+    "ja-JP": "今後のスキャンではこのフォルダーとサブフォルダーをスキップします。ファイルは削除されません。設定 → ライブラリ → ブロックしたフォルダーから復元できます。",
+    "en-US": "Future scans will skip this folder and its subfolders. No files will be deleted. Restore it in Settings → Library → Blocked folders."
+  },
+  "setup.block_confirm": {
+    "zh-CN": "确认屏蔽",
+    "ja-JP": "ブロックする",
+    "en-US": "Block folder"
+  },
+  "setup.block_folder": {
+    "zh-CN": "屏蔽文件夹及其子目录 {path}",
+    "ja-JP": "このフォルダーとサブフォルダーをブロック {path}",
+    "en-US": "Block this folder and its subfolders {path}"
+  },
+  "setup.folder_blocked": {
+    "zh-CN": "已屏蔽文件夹，可在设置的游戏库文件夹中恢复。",
+    "ja-JP": "フォルダーをブロックしました。設定のライブラリから復元できます。",
+    "en-US": "Folder blocked. Restore it in library settings."
+  },
   "library.excluded_empty": {
     "zh-CN": "没有可恢复的已移除条目。",
     "ja-JP": "復元可能な除外項目はありません。",
@@ -3488,6 +3528,21 @@
     "zh-CN": "显示与交互",
     "ja-JP": "表示と操作",
     "en-US": "Display & interaction"
+  },
+  "settings.section_sound": {
+    "zh-CN": "音效",
+    "ja-JP": "効果音",
+    "en-US": "Sound effects"
+  },
+  "settings.switch_sound": {
+    "zh-CN": "首页游戏切换音效",
+    "ja-JP": "ホームでのゲーム切り替え音",
+    "en-US": "Game switching sound on Home"
+  },
+  "settings.switch_volume": {
+    "zh-CN": "音效音量",
+    "ja-JP": "効果音の音量",
+    "en-US": "Sound effect volume"
   },
   "settings.section_system": {
     "zh-CN": "系统",

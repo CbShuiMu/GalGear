@@ -29,6 +29,24 @@ pub(crate) fn get_preferences(state: State<'_, AppState>) -> Result<Settings, Me
     snapshot(&state)
 }
 
+/// 分开更新开关和音量，避免关闭音效时丢失已选音量。
+#[tauri::command]
+pub(crate) fn set_switch_sound(
+    enabled: Option<bool>,
+    volume: Option<u8>,
+    state: State<'_, AppState>,
+) -> Result<Settings, Message> {
+    update(&state, |settings| {
+        if let Some(enabled) = enabled {
+            settings.switch_sound_enabled = enabled;
+        }
+        if let Some(volume) = volume {
+            settings.switch_sound_volume = volume.min(100);
+        }
+        Ok(())
+    })
+}
+
 #[tauri::command]
 pub(crate) fn set_patch_tab(
     visible: bool,

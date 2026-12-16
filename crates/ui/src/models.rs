@@ -63,11 +63,18 @@ pub(crate) struct Collection {
     pub(crate) games: BTreeSet<String>,
 }
 
+#[derive(Clone, Deserialize)]
+pub(crate) struct ManualGameId {
+    pub(crate) id: String,
+}
+
 #[derive(Clone, Default, Deserialize)]
 pub(crate) struct Settings {
     #[serde(default)]
     pub(crate) platform: String,
     pub(crate) library_folders: Vec<String>,
+    #[serde(default)]
+    pub(crate) manual_games: Vec<ManualGameId>,
     #[serde(default)]
     pub(crate) collections: Vec<Collection>,
     #[serde(default)]
@@ -104,6 +111,10 @@ pub(crate) struct Settings {
     pub(crate) font_hotkey: String,
     #[serde(default)]
     pub(crate) fan_domain: String,
+    #[serde(default = "true_value")]
+    pub(crate) switch_sound_enabled: bool,
+    #[serde(default = "default_switch_volume")]
+    pub(crate) switch_sound_volume: u8,
     #[serde(default = "true_value")]
     pub(crate) show_patches: bool,
     #[serde(default = "true_value")]
@@ -158,6 +169,9 @@ pub(crate) fn default_theme() -> String {
 }
 pub(crate) fn default_color_theme() -> String {
     "pink".into()
+}
+pub(crate) fn default_switch_volume() -> u8 {
+    100
 }
 pub(crate) fn default_font() -> u32 {
     16

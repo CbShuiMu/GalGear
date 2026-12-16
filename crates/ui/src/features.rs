@@ -214,7 +214,7 @@ pub(crate) fn dispatch(app: &mut App, action: &str, value: &str) -> bool {
         "settings-section"
             if matches!(
                 value,
-                "account" | "ai" | "cloud" | "library" | "display" | "system" | "paths" | "about"
+                "account" | "ai" | "cloud" | "library" | "display" | "sound" | "system" | "paths" | "about"
             ) =>
         {
             app.settings_section = value.into();
@@ -225,6 +225,22 @@ pub(crate) fn dispatch(app: &mut App, action: &str, value: &str) -> bool {
             }
             if value == "cloud" {
                 cloud::load(app);
+            }
+        }
+        "switch-sound" => issue(
+            app,
+            Pending::Preferences,
+            "set_switch_sound",
+            json!({"enabled": !app.settings.switch_sound_enabled}),
+        ),
+        "switch-volume" => {
+            if let Ok(volume @ 0..=100) = value.parse::<u8>() {
+                issue(
+                    app,
+                    Pending::Preferences,
+                    "set_switch_sound",
+                    json!({"volume": volume}),
+                );
             }
         }
         "patch-tab" => issue(

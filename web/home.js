@@ -8,6 +8,52 @@ let shelfObserver = null;
 let alignmentFrame = 0;
 let logoDispatch = null;
 
+// 起音和尾音以毫秒计。减小起音的音高落差，延后泛音，避免连切时产生尖锐的点击声。
+const switchPreset = {hz:350, glide:38, attack:7, tail:158, harmonic:0.24, level:0.105};
+
+function renderSwitchTone(rate, {hz, glide, attack, tail, harmonic, level}) {
+  const samples = new Float32Array(Math.ceil(rate * tail / 1000));
+  for (let i = 0; i < samples.length; i++) {
+    const ms = i * 1000 / rate;
+    const progress = i / (samples.length - 1);
+    const phase = 2 * Math.PI * (hz * ms / 1000 + glide * .009 * (1 - Math.exp(-ms / 9)));
+    const onset = 1 - Math.exp(-ms / attack);
+    const overtone = 1 - Math.exp(-Math.max(0, ms - attack * 1.8) / attack);
+    const fade = Math.cos(progress * Math.PI / 2) ** 2;
+    samples[i] = level * fade * (onset * Math.sin(phase) * Math.exp(-2.2 * progress)
+      + harmonic * overtone * Math.sin(phase * 2) * Math.exp(-1.8 * progress));
+  }
+  return samples;
+}
+
+let switchAudio;
+let switchTone;
+function playSwitchTone(volume) {
+  if (!volume || !window.AudioContext || document.hidden) return;
+  try {
+    const ctx = switchAudio ??= new AudioContext({latencyHint:'interactive'});
+    if (ctx.state === 'suspended') {
+      // 未获播放许可时不堆积音效，避免下一次点击时集中播放。
+      ctx.resume().catch(() => {});
+      if (ctx.state !== 'running') return;
+    }
+    if (!switchTone) {
+      const samples = renderSwitchTone(ctx.sampleRate, switchPreset);
+      switchTone = ctx.createBuffer(1, samples.length, ctx.sampleRate);
+      switchTone.copyToChannel(samples, 0);
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = switchTone;
+    const gain = ctx.createGain();
+    gain.gain.value = volume / 100;
+    source.connect(gain);
+    gain.connect(ctx.destination);
+    source.start();
+  } catch {
+    // 设备不可用时，首页导航仍需正常响应。
+  }
+}
+
 function syncTitleLogo(button) {
   if (!button) return;
   const image = button.querySelector('.home-title-logo');
@@ -212,6 +258,9 @@ export function syncHomePresentation() {
   syncHomeBackdrop(document.querySelector('.home-backdrop'), direction);
   if (game !== selectedGame) {
     const animate = !!selectedGame?.isConnected;
+    if (animate && game && game.dataset.value !== selectedGame.dataset.value && document.activeElement === game) {
+      playSwitchTone(Number(shelf.dataset.switchVolume));
+    }
     selectedGame = game;
     alignSelection(game, animate);
   }

@@ -55,6 +55,24 @@ async function emptyHome() {
   };
 }
 
+test('sound settings default on and keep the selected volume while muted', async () => {
+  const app = await emptyHome();
+  app.ui.dispatch('page', 'settings');
+  app.ui.dispatch('settings-section', 'sound');
+  assert.match(app.html, /id="switch-sound"[^>]*aria-checked="true"/);
+  assert.match(app.html, /id="switch-volume"[^>]*value="100"/);
+  app.ui.dispatch('switch-volume', '37');
+  app.settings.switch_sound_volume = 37;
+  assert.deepEqual(app.reply('set_switch_sound', app.settings), {volume: 37});
+  for (const enabled of [false, true]) {
+    app.ui.dispatch('switch-sound', '');
+    app.settings.switch_sound_enabled = enabled;
+    assert.deepEqual(app.reply('set_switch_sound', app.settings), {enabled});
+    assert.match(app.html, /id="switch-volume"[^>]*value="37"/);
+    assert.equal(/id="switch-volume"[^>]*disabled/.test(app.html), !enabled);
+  }
+});
+
 function game(id = 'new') {
   return {id, title: id, folder: `F:/Fixture/${id}`, executable: `F:/Fixture/${id}/game.exe`, engine: 'unknown', modified: 0};
 }
@@ -723,4 +741,35 @@ test('disconnecting a drive disables an already open configuration editor', asyn
   app.finishScan([{...game('game'), available: false}]);
   assert.match(app.html, /class="configuration-fields" disabled/);
   assert.match(app.html, /data-action="detail-save"[^>]*disabled/);
+});
+
+test('block a scan folder and restore it from its library', async () => {
+  const app = await emptyHome();
+  app.addFolder();
+  app.finishScan([game()]);
+  assert.match(app.html, /data-action="setup-block-folder" data-value="new"/);
+  app.ui.dispatch('setup-block-folder', 'new');
+  assert.match(app.html, /role="alertdialog"/);
+  assert.equal(app.requests.filter(r => r.command === 'change_blocked_folders').length, 0);
+  app.ui.dispatch('setup-block-cancel', '');
+  assert.doesNotMatch(app.html, /role="alertdialog"/);
+  assert.match(app.html, /data-setup-game="new"/);
+  app.ui.dispatch('setup-block-folder', 'new');
+  app.ui.dispatch('setup-block-confirm', '');
+  app.ui.dispatch('setup-block-confirm', '');
+  assert.equal(app.requests.filter(r => r.command === 'change_blocked_folders').length, 1);
+  const saved = {settings: app.settings, catalog: {games: [], warnings: []}};
+  assert.deepEqual(app.reply('change_blocked_folders', saved), {change: {action: 'block', id: 'new'}});
+  assert.doesNotMatch(app.html, /class="setup-overlay"/);
+  app.ui.dispatch('page', 'settings');
+  app.ui.dispatch('settings-section', 'library');
+  assert.match(app.html, /data-action="blocked-open"/);
+  app.ui.dispatch('blocked-open', 'F:/Fixture');
+  assert.deepEqual(app.reply('list_blocked_folders', [game().folder]), {root: 'F:/Fixture'});
+  assert.match(app.html, /data-action="blocked-restore-all"/);
+  app.ui.dispatch('blocked-restore', game().folder);
+  assert.deepEqual(app.reply('change_blocked_folders', saved),
+    {change: {action: 'restore', root: 'F:/Fixture', path: game().folder}});
+  app.finishScan([game()]);
+  assert.match(app.html, /data-action="setup-block-folder" data-value="new"/);
 });

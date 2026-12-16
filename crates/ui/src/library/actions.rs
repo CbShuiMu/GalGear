@@ -185,6 +185,21 @@ pub(crate) fn dispatch(app: &mut App, action: &str, value: &str) -> bool {
             }
         }
         "folder-delete" => app.library.dialog = Some(Dialog::Delete { id: value.into() }),
+        "blocked-open" => {
+            if !app.busy() && app.settings.library_folders.iter().any(|root| root == value) {
+                issue(app, Pending::BlockedFolders(value.into()), "list_blocked_folders", json!({"root":value}));
+            }
+        }
+        "blocked-restore" | "blocked-restore-all" => {
+            if !app.busy() && !app.library.scanning
+                && let Some(Dialog::BlockedFolders { root, paths }) = &app.library.dialog
+                && (action == "blocked-restore-all" || paths.iter().any(|p| p == value))
+            {
+                let path = (action == "blocked-restore").then_some(value);
+                let payload = json!({"change":{"action":"restore","root":root,"path":path}});
+                issue(app, Pending::RestoreFolders, "change_blocked_folders", payload);
+            }
+        }
         "remove-folder" => {
             if !app.busy() && app.settings.library_folders.iter().any(|path| path == value) {
                 app.library.dialog = Some(Dialog::RemoveLibrary { path: value.into() });
@@ -214,7 +229,7 @@ pub(crate) fn dispatch(app: &mut App, action: &str, value: &str) -> bool {
         "library-close" => {
             let closed = app.library.dialog.take();
             app.choices.open = None;
-            if matches!(closed, Some(Dialog::FolderFailures { .. })) {
+            if matches!(closed, Some(Dialog::FolderFailures { .. } | Dialog::BlockedFolders { .. })) {
                 // 扫描完成时为报告暂缓了资料确认，关闭后立即接续。
                 crate::game_setup::sync(app);
             }

@@ -121,6 +121,7 @@ pub(crate) fn dialog(html: &mut String, app: &App) {
         Dialog::Warnings => "library.warnings_title",
         Dialog::Failures => "bulk.failures",
         Dialog::FolderFailures { .. } => "library.folder_failures",
+        Dialog::BlockedFolders { .. } => "library.blocked",
         Dialog::Restore => "library.restore",
         Dialog::Tags { .. } => "games.tag_filter",
         Dialog::AddGames => "folders.add_current",
@@ -349,6 +350,19 @@ pub(crate) fn dialog(html: &mut String, app: &App) {
                 "primary",
                 app.busy() || app.library.batch_failures.is_empty(),
             ));
+        }
+        Dialog::BlockedFolders { root, paths } => {
+            let disabled = app.busy() || app.library.scanning;
+            let _ = write!(html, r#"<p class="blocked-root">{}</p>"#, esc(root));
+            if paths.is_empty() {
+                let _ = write!(html, "<p>{}</p>", t(app, "library.blocked_empty"));
+            } else {
+                html.push_str(&button("blocked-restore-all", "", t(app, "library.unblock_all"), "refresh", "secondary", disabled));
+                for path in paths {
+                    let _ = write!(html, r#"<div class="restore-entry"><span>{}</span>{}</div>"#,
+                        esc(path), button("blocked-restore", path, t(app, "library.restore_one"), "refresh", "quiet", disabled));
+                }
+            }
         }
         Dialog::Restore => {
             if app.library.excluded.is_empty() {

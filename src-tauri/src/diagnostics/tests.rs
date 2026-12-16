@@ -71,6 +71,11 @@ fn credentials_urls_and_personal_paths_are_redacted() {
         redactor.clean("at http://tauri.localhost/bridge.js:42:7?token=private"),
         "at [app]/bridge.js:42:7"
     );
+    assert_eq!(
+        redactor
+            .clean(r"scan_detail scan=2 library=1 selected path=游戏（解压码abc 123）\game.exe"),
+        r"scan_detail scan=2 library=1 selected path=游戏（[credential]\game.exe"
+    );
     let long = redactor.clean(&"中".repeat(40_000));
     assert!(long.ends_with(" [truncated]"));
     assert_eq!(

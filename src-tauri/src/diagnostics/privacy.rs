@@ -3,6 +3,7 @@ use regex::Regex;
 use std::io;
 
 pub(super) struct Redactor {
+    scan_secret: Regex,
     rules: Vec<(Regex, &'static str)>,
 }
 
@@ -20,13 +21,21 @@ impl Redactor {
         ].into_iter().map(|(pattern, replacement)| Regex::new(pattern)
             .map(|regex| (regex, replacement)).map_err(io::Error::other))
             .collect::<io::Result<Vec<_>>>()?;
-        Ok(Self { rules })
+        let scan_secret = Regex::new(r"(?i)(解压码|解压密码|密码|password|passwd|pwd)[^\\/\r\n]*")
+            .map_err(io::Error::other)?;
+        Ok(Self { rules, scan_secret })
     }
 
     pub(super) fn clean(&self, text: &str) -> String {
         let mut result = text.to_owned();
         for (rule, replacement) in &self.rules {
             result = rule.replace_all(&result, *replacement).into_owned();
+        }
+        if text.starts_with("scan_detail ") {
+            result = self
+                .scan_secret
+                .replace_all(&result, "[credential]")
+                .into_owned();
         }
         // 脱敏之后再截断，避免先截断引号导致凭据匹配失效。
         if let Some((boundary, _)) = result.char_indices().nth(32_768) {

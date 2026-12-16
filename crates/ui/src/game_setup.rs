@@ -17,6 +17,7 @@ use std::{collections::BTreeMap, collections::BTreeSet, fmt::Write};
 pub(crate) struct State {
     pub open: bool,
     rematch: Option<String>,
+    block_target: Option<String>,
     viewport: Viewport,
     rows: Vec<Draft>,
     deferred: BTreeSet<String>,
@@ -255,6 +256,9 @@ pub(crate) fn sync(app: &mut App) {
     app.setup
         .rows
         .retain(|row| game_ids.contains(row.id.as_str()));
+    if app.setup.block_target.as_deref().is_some_and(|id| !game_ids.contains(id)) {
+        app.setup.block_target = None;
+    }
     // 重新匹配期间不混入扫描发现的其他待确认游戏。
     if app.setup.rematch.is_some() {
         if app.setup.rows.is_empty() {
@@ -268,7 +272,7 @@ pub(crate) fn sync(app: &mut App) {
         || app.library.scanning
         || matches!(
             app.library.dialog,
-            Some(crate::library::Dialog::FolderFailures { .. })
+            Some(crate::library::Dialog::FolderFailures { .. } | crate::library::Dialog::BlockedFolders { .. })
         )
     {
         return;
@@ -530,6 +534,28 @@ pub(crate) fn dispatch(app: &mut App, action: &str, value: &str) -> bool {
         return false;
     }
     if !app.setup.open {
+        return true;
+    }
+    if let Some(id) = app.setup.block_target.as_deref() {
+        match action {
+            "setup-block-cancel" | "setup-defer-all" => app.setup.block_target = None,
+            "setup-block-confirm" if !app.library.scanning && !app.setup.busy() => {
+                let payload = json!({"change":{"action":"block","id":id}});
+                app.setup.block_target = None;
+                issue(app, Pending::BlockFolder, "change_blocked_folders", payload);
+            }
+            _ => {}
+        }
+        return true;
+    }
+    if action == "setup-block-folder" {
+        if app.setup.rematch.is_none() && !app.setup.busy() && !app.library.scanning
+            && app.setup.rows.iter().any(|row| row.id == value)
+            && !app.settings.manual_games.iter().any(|g| g.id == value)
+        {
+            app.choices.open = None;
+            app.setup.block_target = Some(value.into());
+        }
         return true;
     }
     if action == "setup-auto-stop" {
@@ -1025,11 +1051,26 @@ pub(crate) fn render(html: &mut String, app: &App) {
                 row.locked() || row.candidates.is_empty() && row.url.is_empty(),
             );
         }
-        write!(html,r#"<button type="button" class="icon-button setup-launcher-check" data-action="setup-confirm-launcher" data-value="{}" aria-pressed="{}" aria-label="{}" title="{}" {}>{}</button></div></td></tr>"#,esc(&row.id),row.confirmed,f(app,"setup.confirm_for",&[("name",&game.title)]),t(app,"common.confirm"),if row.locked() || row.url.is_empty() {"disabled"} else {""},icon("check")).unwrap();
+        write!(html,r#"<div class="setup-row-actions"><button type="button" class="icon-button setup-launcher-check" data-action="setup-confirm-launcher" data-value="{}" aria-pressed="{}" aria-label="{}" title="{}" {}>{}</button>"#,esc(&row.id),row.confirmed,f(app,"setup.confirm_for",&[("name",&game.title)]),t(app,"common.confirm"),if row.locked() || row.url.is_empty() {"disabled"} else {""},icon("check")).unwrap();
+        if app.setup.rematch.is_none() && !app.settings.manual_games.iter().any(|g| g.id == row.id) {
+            let label = f(app, "setup.block_folder", &[("path", &game.folder)]);
+            write!(html, r#"<button type="button" class="icon-button setup-block-folder danger" aria-haspopup="dialog" data-action="setup-block-folder" data-value="{}" aria-label="{}" title="{}" {}>{}</button>"#,
+                esc(&row.id), label, label, if busy || app.library.scanning || app.busy() {"disabled"} else {""}, icon("block")).unwrap();
+        }
+        html.push_str("</div></div></td></tr>");
     }
     render_spacer(html, previous, app.setup.rows.len());
     html.push_str("</tbody></table></div>");
-    write!(html,r#"<footer class="library-dialog-footer setup-footer"><span class="muted">{}</span><div>{}{}</div></footer></section></div>"#,f(app,"setup.ready",&[("count",&ready.to_string())]),button("setup-defer-all","",t(app,if app.setup.rematch.is_some() { "common.cancel" } else { "setup.later" }),"","quiet",busy),button("setup-save","",t(app,if app.setup.rows.iter().any(|row| row.saving || row.queued) {"setup.saving"}else{"setup.save"}),"check","primary",busy||ready==0)).unwrap();
+    write!(html,r#"<footer class="library-dialog-footer setup-footer"><span class="muted">{}</span><div>{}{}</div></footer></section>"#,f(app,"setup.ready",&[("count",&ready.to_string())]),button("setup-defer-all","",t(app,if app.setup.rematch.is_some() { "common.cancel" } else { "setup.later" }),"","quiet",busy),button("setup-save","",t(app,if app.setup.rows.iter().any(|row| row.saving || row.queued) {"setup.saving"}else{"setup.save"}),"check","primary",busy||ready==0)).unwrap();
+    if let Some(id) = &app.setup.block_target
+        && let Some(game) = app.catalog.games.iter().find(|game| &game.id == id)
+    {
+        write!(html, r#"<div class="setup-block-overlay"><section class="library-dialog setup-block-dialog" role="alertdialog" aria-modal="true" aria-labelledby="block-title" aria-describedby="block-description" data-target="{}"><header><h2 id="block-title">{}</h2></header><div class="library-dialog-body" id="block-description"><p class="blocked-root">{}</p>{}</div><footer class="library-dialog-footer dialog-actions">{}{}</footer></section></div>"#,
+            esc(id), t(app,"setup.block_title"), esc(&game.folder), t(app,"setup.block_hint"),
+            button("setup-block-cancel","",t(app,"common.cancel"),"","quiet",false),
+            button("setup-block-confirm","",t(app,"setup.block_confirm"),"block","primary danger",app.library.scanning || app.busy())).unwrap();
+    }
+    html.push_str("</div>");
 }
 
 // 仅传递行数，由 DOM 桥接通过 CSSOM 设置高度，避免桌面 CSP 拦截 style 属性更新。

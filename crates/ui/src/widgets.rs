@@ -64,6 +64,7 @@ pub(crate) fn icon(name: &str) -> String {
         "image" => {
             r#"<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 7"/>"#
         }
+        "block" => r#"<circle cx="12" cy="12" r="9"/><path d="M5.64 18.36 18.36 5.64"/>"#,
         "check" => r#"<path d="m5 12 4 4L19 6"/>"#,
         "disc" => {
             r#"<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="m7 5 3 4m4 6 3 4"/>"#

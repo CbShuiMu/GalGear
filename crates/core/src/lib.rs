@@ -66,6 +66,8 @@ pub struct Settings {
     pub excluded_games: Vec<String>,
     /// 永久移除后仅保留扫描排除路径，显式重新导入时清除。
     pub excluded_paths: Vec<String>,
+    /// 扫描页主动屏蔽的目录，与删除条目的排除记录分开管理。
+    pub blocked_scan_folders: Vec<String>,
     pub excluded_entries: BTreeMap<String, Game>,
     pub collections: Vec<collections::Collection>,
     pub next_collection_id: u64,
@@ -102,6 +104,10 @@ pub struct Settings {
     pub theme: String,
     pub color_theme: String,
     pub background_image: Option<background::BackgroundImage>,
+    /// 首页切换音效开关，关闭时保留音量。
+    pub switch_sound_enabled: bool,
+    /// A 模板原始音量的百分比。
+    pub switch_sound_volume: u8,
     pub show_patches: bool,
     pub show_collections: bool,
     pub metadata_provider: String,
@@ -130,6 +136,7 @@ impl Default for Settings {
             game_edits: BTreeMap::new(),
             excluded_games: Vec::new(),
             excluded_paths: Vec::new(),
+            blocked_scan_folders: Vec::new(),
             excluded_entries: BTreeMap::new(),
             collections: Vec::new(),
             next_collection_id: 0,
@@ -159,6 +166,8 @@ impl Default for Settings {
             theme: "light".into(),
             color_theme: "pink".into(),
             background_image: None,
+            switch_sound_enabled: true,
+            switch_sound_volume: 100,
             show_patches: true,
             show_collections: true,
             metadata_provider: "nextmoe".into(),

@@ -32,6 +32,7 @@ pub(crate) enum Dialog {
     Failures,
     FolderFailures { failed: Vec<crate::models::LibraryFolderFailure>, page: usize },
     Restore,
+    BlockedFolders { root: String, paths: Vec<String> },
     Tags {
         selected: Vec<String>,
         brands: Vec<String>,

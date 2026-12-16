@@ -1,5 +1,5 @@
 import {syncLibrarySize, installLibrarySize} from "./library-size.js";
-import {installSetupScroll, syncSetupSpacers} from './setup-scroll.js';
+import {installSetupScroll, syncSetupSpacers, animateBlockedRow} from './setup-scroll.js';
 import {reconcileStageToast} from './stage-toast.js';
 import {isCardScrollbar, libraryCardClickTarget} from "./library-card.js";
 import { installLibraryReorder } from "./library-reorder.js";
@@ -102,7 +102,9 @@ function reconcile(current, next) {
     if (current.getAttribute(attribute.name) !== attribute.value) current.setAttribute(attribute.name, attribute.value);
   }
   if (current instanceof HTMLInputElement) {
-    if (current !== document.activeElement && current.value !== next.value) current.value = next.value;
+    // 保存失败时也要把仍有焦点的音量滑块复原到已保存值。
+    const syncVolume = current.id === 'switch-volume' && !current.matches(':active') && next.getAttribute('aria-busy') === 'false';
+    if ((syncVolume || current !== document.activeElement) && current.value !== next.value) current.value = next.value;
     current.checked = next.checked;
   }
   if (current instanceof HTMLTextAreaElement) {
@@ -337,6 +339,7 @@ function renderFrame(html) {
       top: currentPage.scrollTop, left: currentPage.scrollLeft,
       details: [...currentPage.querySelectorAll('details[open]')].map(node => renderKey(node) || node.className)
     });
+    const previousBlockTarget = document.querySelector('.setup-block-dialog')?.dataset.target;
     const setupTable = document.getElementById('setup-table-scroll');
     const setupScroll = setupTable ? { top: setupTable.scrollTop, left: setupTable.scrollLeft } : null;
     const treeScroll = document.getElementById('collection-tree')?.scrollTop || 0;
@@ -460,6 +463,14 @@ function renderFrame(html) {
       target?.focus({ preventScroll: true });
       setupReturnFocus = null;
     }
+    const blockDialog = document.querySelector('.setup-block-dialog');
+    if (setup) setup.inert = !!blockDialog;
+    if (blockDialog && !previousBlockTarget) {
+      blockDialog.querySelector('[data-action="setup-block-cancel"]').focus({preventScroll:true});
+    } else if (previousBlockTarget && !blockDialog && setup) {
+      const origin = [...setup.querySelectorAll('.setup-block-folder')].find(b => b.dataset.value === previousBlockTarget);
+      (origin && !origin.disabled ? origin : setup.querySelector('#setup-close'))?.focus({preventScroll:true});
+    }
     previousSetup = setupKey;
     const context = document.querySelector('.game-context-menu');
     if (context) {
@@ -511,6 +522,8 @@ function renderFrame(html) {
       focusable()[0]?.focus({preventScroll:true});
     }
     previousStartup = !!startupDialog;
+    const volume = document.getElementById('switch-volume');
+    if (volume) volume.nextElementSibling.value = volume.value + '%';
     syncHomePresentation();
     syncCoverResolutions();
     syncHomeDetailTransition(homeCover);
@@ -629,8 +642,12 @@ window.GalGearBridge = {
     if (tagReorder) tagReorder.started = true;
     try {
       if (!window.__TAURI__?.core) throw { key: 'error.desktop', args: {} };
-      const result = await (window.GalGearDiagnostics?.invoke || window.__TAURI__.core.invoke)(command, JSON.parse(payload));
-      ui.resolve(id, true, JSON.stringify(result ?? null));
+      const args = JSON.parse(payload);
+      const result = await (window.GalGearDiagnostics?.invoke || window.__TAURI__.core.invoke)(command, args);
+      const resolve = () => ui.resolve(id, true, JSON.stringify(result ?? null));
+      if (command === 'change_blocked_folders' && args.change?.action === 'block') {
+        await animateBlockedRow(args.change.id, resolve);
+      } else resolve();
     } catch (error) {
       // Bootstrap may call synchronously during wasm initialization.
       const payload = error && typeof error === 'object' && 'key' in error
@@ -708,6 +725,7 @@ document.addEventListener('focusout', event => {
   if (menu && !menu.contains(event.relatedTarget)) setAddMenuExpanded(menu, false);
 });
 document.addEventListener('input', event => {
+  if (event.target.id === 'switch-volume') event.target.nextElementSibling.value = event.target.value + '%';
   if (event.target.id === 'detail-tag-input') event.target.closest('.tag-input-wrap').dataset.value = event.target.value;
   if (wasmReady && !event.isComposing && event.target.dataset.input) ui.input_changed(event.target.dataset.input, event.target.value);
 });

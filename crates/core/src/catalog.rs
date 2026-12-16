@@ -8,6 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub mod blocked;
 pub(crate) mod identity;
 pub mod title;
 pub use identity::empty_scan_duplicates;
@@ -103,7 +104,8 @@ pub fn apply_saved_edits(game: &mut Game, settings: &Settings) {
 }
 
 pub fn is_excluded(game: &Game, settings: &Settings) -> bool {
-    settings.excluded_games.contains(&game.id)
+    blocked::hides(settings, game)
+        || settings.excluded_games.contains(&game.id)
         || settings
             .excluded_paths
             .iter()
@@ -289,7 +291,17 @@ pub fn refresh_availability(settings: &Settings, list: &mut ScanResult) {
 }
 
 /// Merge scanned candidates with retained records, including unavailable games.
-pub fn merge(mut fresh: ScanResult, old: &ScanResult, settings: &Settings) -> ScanResult {
+pub fn merge(fresh: ScanResult, old: &ScanResult, settings: &Settings) -> ScanResult {
+    merge_with_diagnostics(fresh, old, settings, |_, _| {})
+}
+
+/// 合并扫描记录并报告每个条目在应用已有配置后的去留。此时结果尚未持久化。
+pub fn merge_with_diagnostics(
+    mut fresh: ScanResult,
+    old: &ScanResult,
+    settings: &Settings,
+    mut report: impl FnMut(&Game, &'static str),
+) -> ScanResult {
     // 与原先 find 的语义一致，重复 ID 始终取第一次出现的条目。
     let mut old_by_id = HashMap::new();
     for game in &old.games {
@@ -349,11 +361,25 @@ pub fn merge(mut fresh: ScanResult, old: &ScanResult, settings: &Settings) -> Sc
         apply_edits(game, settings);
     }
     fresh.games.retain(|g| {
-        g.executable.as_ref().is_some_and(|path| {
+        let valid = g.executable.as_ref().is_some_and(|path| {
             Path::new(path)
                 .extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
-        }) && !is_excluded(g, settings)
+        });
+        if !valid {
+            report(g, "invalid_exe");
+            return false;
+        }
+        if is_excluded(g, settings) {
+            report(g, "excluded");
+            return false;
+        }
+        let confirmed = settings
+            .game_edits
+            .get(&g.id)
+            .is_some_and(|edit| edit.setup_confirmed && !edit.setup_pending);
+        report(g, if confirmed { "confirmed" } else { "pending" });
+        true
     });
     fresh.games.sort_by_key(|g| g.title.to_lowercase());
     fresh

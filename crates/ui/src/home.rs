@@ -45,7 +45,12 @@ pub(crate) fn render(html: &mut String, app: &App) {
         );
         let _ = write!(
             html,
-            r#"<div class="home-shelf" data-render-key="home-shelf" data-focus-scroll="managed" aria-label="{}">"#,
+            r#"<div class="home-shelf" data-render-key="home-shelf" data-focus-scroll="managed" data-switch-volume="{}" aria-label="{}">"#,
+            if app.settings.switch_sound_enabled {
+                app.settings.switch_sound_volume.min(100)
+            } else {
+                0
+            },
             t(app, "home.recent")
         );
         for item in games {

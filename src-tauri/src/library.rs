@@ -1,4 +1,5 @@
 //! Library scanning and membership commands.
+pub(crate) mod blocked;
 use crate::{
     covers::prepare_cover, dialogs, state::AppState, state::find_game, state::persist_game,
     state::snapshot,
@@ -13,6 +14,7 @@ use tauri::{Emitter, Manager, State};
 #[derive(Default)]
 pub(crate) struct ScanState {
     scanning: AtomicBool,
+    sequence: std::sync::atomic::AtomicUsize,
     cancel: Arc<AtomicBool>,
     forgotten: std::sync::Mutex<std::collections::BTreeSet<String>>,
 }
@@ -59,6 +61,33 @@ pub(crate) async fn refresh(
         return Err(Message::new("error.scan_running"));
     }
     let _guard = ScanGuard(&state.scan.scanning);
+    let scan_id = state.scan.sequence.fetch_add(1, Ordering::Relaxed) + 1;
+    let started = std::time::Instant::now();
+    log::info!("scan_start scan={scan_id} full={full}");
+    let result = run_scan(state, app, full, scan_id).await;
+    let elapsed = started.elapsed().as_millis();
+    match &result {
+        Ok(data) => log::info!(
+            "scan_end scan={scan_id} cancelled={} folders={} catalog={} warnings={} elapsed_ms={elapsed}",
+            state.scan.cancel.load(Ordering::SeqCst),
+            data.folders_scanned,
+            data.games.len(),
+            data.warnings.len()
+        ),
+        Err(error) => log::warn!(
+            "scan_failed scan={scan_id} code={} elapsed_ms={elapsed}",
+            error.key
+        ),
+    }
+    result
+}
+
+async fn run_scan(
+    state: &AppState,
+    app: &tauri::AppHandle,
+    full: bool,
+    scan_id: usize,
+) -> Result<ScanResult, Message> {
     state
         .scan
         .forgotten
@@ -89,12 +118,24 @@ pub(crate) async fn refresh(
             last = std::time::Instant::now();
         };
         let mut result = if full {
-            scanner::scan_refresh(&settings, &previous, &cancel, &mut progress)
+            let roots: std::collections::HashMap<_, _> = settings.library_folders.iter()
+                .enumerate().map(|(i, root)| (std::path::Path::new(root), i + 1)).collect();
+            scanner::scan_refresh_with_diagnostics(
+                &settings, &previous, &cancel, &mut progress,
+                &|root, path, event| {
+                    let library = roots.get(root).copied().unwrap_or_default();
+                    let relative = path.strip_prefix(root).unwrap_or(std::path::Path::new("?"));
+                    log::info!("scan_detail scan={scan_id} library={library} {event} path={}", relative.display());
+                },
+            )
         } else {
             scanner::scan_incremental(&settings, &previous, &cancel, &mut progress)
         };
+        log::info!("scan_candidates scan={scan_id} count={} cancelled={}",
+            result.games.len(), cancel.load(Ordering::Relaxed));
         for game in &mut result.games {
             if let Err(e) = prepare_cover(game, &cover_dir) {
+                log::warn!("scan_cover_error scan={scan_id} id={} code={}", game.id, e.key);
                 result.warnings.push(e);
             }
         }
@@ -131,17 +172,36 @@ pub(crate) async fn refresh(
         .lock()
         .map_err(|_| Message::new("error.catalog_state"))?;
     let mut next = settings.clone();
+    let mut outcomes = full.then(|| {
+        fresh
+            .games
+            .iter()
+            .map(|game| (game.id.clone(), "removed_during_scan"))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    });
     state.scan.retain_current(&mut fresh.games);
     state.scan.retain_current(&mut current.games);
     let retained = current.clone();
     galgear_core::game_setup::mark_new(&mut next, &fresh.games, &known);
-    let catalog = catalog::merge(fresh, &retained, &next);
+    let catalog = catalog::merge_with_diagnostics(fresh, &retained, &next, |game, status| {
+        if let Some(entry) = outcomes.as_mut().and_then(|items| items.get_mut(&game.id)) {
+            *entry = status;
+        }
+    });
     if next != *settings {
         state.store.save(&next)?;
         *settings = next;
     }
     catalog::save(&state.store.path.with_file_name("catalog.json"), &catalog)?;
     *current = catalog.clone();
+    drop(current);
+    drop(settings);
+    // 仅在两份数据都已保存后报告结果，逐条日志不占用配置和目录锁。
+    if let Some(outcomes) = outcomes {
+        for (id, status) in outcomes {
+            log::info!("scan_result scan={scan_id} id={id} status={status}");
+        }
+    }
     Ok(catalog)
 }
 

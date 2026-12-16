@@ -1,4 +1,4 @@
-use crate::catalog::identity::InstalledGames;
+use crate::catalog::{blocked, identity::InstalledGames};
 use crate::config::display_path;
 use crate::{Game, ScanResult, Settings};
 use base64::Engine;
@@ -34,7 +34,7 @@ pub fn scan_incremental(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(&ScanResult),
 ) -> ScanResult {
-    scan_known(settings, previous, cancel, progress, true)
+    scan_known(settings, previous, cancel, progress, true, &|_, _, _| {})
 }
 
 /// 全量重新读取文件与封面，同时沿用已有安装记录的身份及启动项。
@@ -44,10 +44,23 @@ pub fn scan_refresh(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(&ScanResult),
 ) -> ScanResult {
-    scan_known(settings, previous, cancel, progress, false)
+    scan_known(settings, previous, cancel, progress, false, &|_, _, _| {})
+}
+
+/// 在全量刷新中同步报告目录和启动程序的判定。回调依次接收库根、相关路径和诊断信息。
+/// 路径可能包含个人信息，调用方负责在写入日志前脱敏。
+pub fn scan_refresh_with_diagnostics(
+    settings: &Settings,
+    previous: &ScanResult,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(&ScanResult),
+    report: &dyn Fn(&Path, &Path, std::fmt::Arguments<'_>),
+) -> ScanResult {
+    scan_known(settings, previous, cancel, progress, false, report)
 }
 
 struct ScanCache<'a> {
+    report: &'a dyn Fn(&Path, &Path, std::fmt::Arguments<'_>),
     installed: InstalledGames<'a>,
     reuse_files: bool,
 }
@@ -58,8 +71,10 @@ fn scan_known(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(&ScanResult),
     reuse_files: bool,
+    report: &dyn Fn(&Path, &Path, std::fmt::Arguments<'_>),
 ) -> ScanResult {
     let cache = ScanCache {
+        report,
         installed: InstalledGames::new(&previous.games, settings),
         reuse_files,
     };
@@ -68,6 +83,9 @@ fn scan_known(
         .library_folders
         .iter()
         .map(|root| {
+            if blocked::contains(settings, Path::new(root)) {
+                return 1;
+            }
             fs::read_dir(root)
                 .map(|entries| {
                     entries
@@ -76,7 +94,8 @@ fn scan_known(
                             entry
                                 .file_type()
                                 .is_ok_and(|kind| kind.is_dir() && !kind.is_symlink())
-                                && !skip_folder(&entry.file_name().to_string_lossy())
+                                && skip_folder(&entry.file_name().to_string_lossy()).is_none()
+                                && !blocked::contains(settings, &entry.path())
                         })
                         .count()
                         .max(1)
@@ -96,7 +115,19 @@ fn scan_known(
         }
         let root = Path::new(root);
         let completed_before = result.units_completed;
+        report(root, root, format_args!("root units={units}"));
+        if blocked::contains(settings, root) {
+            report(root, root, format_args!("skip reason=user_blocked"));
+            result.units_completed += 1;
+            progress(&result);
+            continue;
+        }
         if !root.is_dir() {
+            report(
+                root,
+                root,
+                format_args!("skip reason=missing_or_inaccessible_root"),
+            );
             result
                 .warnings
                 .push(Message::new("warnings.library").arg("path", root.display()));
@@ -129,7 +160,13 @@ fn scan_known(
     let mut grouped: BTreeMap<String, Game> = BTreeMap::new();
     for game in result.games.drain(..) {
         match grouped.get(&game.id) {
-            Some(previous) if previous.executable.is_some() => {}
+            Some(previous) if previous.executable.is_some() => {
+                report(
+                    Path::new(&game.library),
+                    Path::new(&game.folder),
+                    format_args!("skip reason=duplicate_id id={}", game.id),
+                );
+            }
             _ => {
                 grouped.insert(game.id.clone(), game);
             }
@@ -158,8 +195,16 @@ fn visit(
     if cancel.load(Ordering::Relaxed) {
         return;
     }
+    let trace = |path: &Path, message: std::fmt::Arguments<'_>| (cache.report)(root, path, message);
     if depth > MAX_DEPTH || result.folders_scanned >= MAX_FOLDERS {
+        if depth > MAX_DEPTH {
+            trace(dir, format_args!("skip reason=depth_limit depth={depth}"));
+        }
         if result.folders_scanned == MAX_FOLDERS {
+            trace(
+                dir,
+                format_args!("stop reason=folder_limit limit={MAX_FOLDERS}"),
+            );
             result.warnings.push(Message::new("warnings.limit"));
             result.folders_scanned += 1;
         }
@@ -168,6 +213,14 @@ fn visit(
     let canonical = match fs::canonicalize(dir) {
         Ok(path) => path,
         Err(e) => {
+            trace(
+                dir,
+                format_args!(
+                    "error operation=canonicalize kind={:?} os={:?}",
+                    e.kind(),
+                    e.raw_os_error()
+                ),
+            );
             result.warnings.push(
                 Message::new("warnings.access")
                     .arg("path", dir.display())
@@ -177,6 +230,7 @@ fn visit(
         }
     };
     if !seen.insert(canonical.clone()) {
+        trace(dir, format_args!("skip reason=already_visited"));
         return;
     }
     result.folders_scanned += 1;
@@ -186,6 +240,14 @@ fn visit(
     let reader = match fs::read_dir(dir) {
         Ok(reader) => reader,
         Err(e) => {
+            trace(
+                dir,
+                format_args!(
+                    "error operation=read_dir kind={:?} os={:?}",
+                    e.kind(),
+                    e.raw_os_error()
+                ),
+            );
             result.warnings.push(
                 Message::new("warnings.scan")
                     .arg("path", dir.display())
@@ -197,25 +259,55 @@ fn visit(
     let mut files = Vec::new();
     let mut children = Vec::new();
     for entry in reader {
-        let Ok(entry) = entry else {
-            continue;
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) => {
+                trace(
+                    dir,
+                    format_args!(
+                        "error operation=read_entry kind={:?} os={:?}",
+                        e.kind(),
+                        e.raw_os_error()
+                    ),
+                );
+                continue;
+            }
         };
-        let Ok(kind) = entry.file_type() else {
-            continue;
+        let kind = match entry.file_type() {
+            Ok(kind) => kind,
+            Err(e) => {
+                trace(
+                    &entry.path(),
+                    format_args!(
+                        "error operation=file_type kind={:?} os={:?}",
+                        e.kind(),
+                        e.raw_os_error()
+                    ),
+                );
+                continue;
+            }
         };
         if kind.is_symlink() {
-            continue;
-        }
-        if kind.is_file() {
+            trace(&entry.path(), format_args!("skip reason=symlink"));
+        } else if kind.is_file() {
             files.push(entry.path());
-        } else if kind.is_dir() && !skip_folder(&entry.file_name().to_string_lossy()) {
-            children.push(entry.path());
+        } else if kind.is_dir() {
+            if blocked::contains(settings, &entry.path()) {
+                trace(&entry.path(), format_args!("skip reason=user_blocked"));
+            } else if let Some(rule) = skip_folder(&entry.file_name().to_string_lossy()) {
+                trace(
+                    &entry.path(),
+                    format_args!("skip reason=folder_rule rule={rule}"),
+                );
+            } else {
+                children.push(entry.path());
+            }
         }
     }
     files.sort();
     children.sort();
-    let executable = choose_executable(&files);
-    if executable.is_some() {
+    let executable = choose_executable(&files, &trace);
+    if let Some(selected) = &executable {
         let folder = unit.unwrap_or(dir);
         let identity = fs::canonicalize(folder).unwrap_or_else(|_| folder.to_owned());
         let id = format!(
@@ -227,6 +319,17 @@ fn visit(
             .installed
             .find(&display_path(dir), detected_executable.as_deref());
         let id = existing.map(|game| game.id.clone()).unwrap_or(id);
+        trace(
+            selected,
+            format_args!(
+                "selected id={id} existing={} children_skipped={}",
+                existing.is_some(),
+                children.len()
+            ),
+        );
+        for child in &children {
+            trace(child, format_args!("skip reason=parent_executable id={id}"));
+        }
         let title = crate::catalog::title::from_directory(dir);
         let mut stamp = Sha256::new();
         let override_path = settings.cover_overrides.get(&id).map(PathBuf::from);
@@ -314,6 +417,13 @@ fn visit(
         return;
     }
     let container = is_collection(&file_name(dir)) || looks_like_container(&children);
+    trace(
+        dir,
+        format_args!(
+            "no_eligible_exe children={} container={container}",
+            children.len()
+        ),
+    );
     for child in children {
         if cancel.load(Ordering::Relaxed) {
             break;
@@ -388,9 +498,9 @@ fn is_collection(name: &str) -> bool {
         .any(|s| name.contains(s))
 }
 
-fn skip_folder(name: &str) -> bool {
+fn skip_folder(name: &str) -> Option<&'static str> {
     let lower = name.to_lowercase();
-    matches!(
+    if matches!(
         lower.as_str(),
         "savedata"
             | "save"
@@ -402,18 +512,39 @@ fn skip_folder(name: &str) -> bool {
             | "node_modules"
             | ".git"
             | "image"
-    ) || ["crack", "patch"].iter().any(|s| lower.contains(s))
-        || lower.starts_with('.')
+    ) {
+        return Some("reserved_name");
+    }
+    if lower.starts_with('.') {
+        return Some("dot_prefix");
+    }
+    ["crack", "patch"].into_iter().find(|s| lower.contains(s))
 }
 
-fn choose_executable(files: &[PathBuf]) -> Option<PathBuf> {
+fn choose_executable(
+    files: &[PathBuf],
+    trace: &dyn Fn(&Path, std::fmt::Arguments<'_>),
+) -> Option<PathBuf> {
     let mut choices: Vec<_> = files
         .iter()
-        .filter(|p| extension(p) == "exe" && !tool_executable(p))
+        .filter(|p| extension(p) == "exe")
+        .filter(|p| {
+            if let Some(rule) = tool_executable(p) {
+                trace(p, format_args!("skip reason=tool_executable rule={rule}"));
+                return false;
+            }
+            true
+        })
         .collect();
     choices.sort_by_key(|p| {
         let name = file_name(p).to_lowercase();
-        if name == "launcher.exe" {
+        // 汉化补丁也可能是唯一的启动入口，有普通候选时再让位。
+        if name
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|part| part == "patch")
+        {
+            4
+        } else if name == "launcher.exe" {
             0
         } else if name.contains("chs") || name.contains("_cn") || name.contains("中文") {
             1
@@ -423,31 +554,44 @@ fn choose_executable(files: &[PathBuf]) -> Option<PathBuf> {
             3
         }
     });
+    for other in choices.iter().skip(1) {
+        trace(other, format_args!("skip reason=lower_priority"));
+    }
     choices.first().map(|p| (*p).clone())
 }
 
-fn tool_executable(path: &Path) -> bool {
-    let name = file_name(path).to_lowercase();
+fn tool_executable(path: &Path) -> Option<&'static str> {
+    let name = path.file_stem()?.to_str()?.to_ascii_lowercase();
+    // Inno Setup 的卸载器通常为 unins000.exe，避免前缀误伤游戏名。
+    if name
+        .strip_prefix("unins")
+        .is_some_and(|suffix| suffix.len() == 3 && suffix.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return Some("unins");
+    }
     [
         "unins",
         "uninst",
+        "uninstall",
+        "uninstaller",
         "setup",
         "install",
-        "protect",
-        "patch",
+        "installer",
         "update",
+        "updater",
         "config",
         "settings",
-        "redist",
         "dxsetup",
-        "crash",
-        "report",
-        "converter",
-        "noa32",
-        "ericomp",
+        "vcredist_x86",
+        "vcredist_x64",
+        "vc_redist.x86",
+        "vc_redist.x64",
+        "unitycrashhandler32",
+        "unitycrashhandler64",
+        "crashreporter",
     ]
-    .iter()
-    .any(|s| name.contains(s))
+    .into_iter()
+    .find(|s| name == *s)
 }
 
 fn detect_engine(files: &[PathBuf], children: &[PathBuf]) -> String {
@@ -604,6 +748,60 @@ mod tests {
     }
 
     #[test]
+    fn diagnostics_explain_missing_games_without_changing_selection() {
+        let tmp = tempfile::tempdir().unwrap();
+        for path in [
+            "Game/launcher.exe",
+            "Game/story.exe",
+            "Game/sub/game.exe",
+            "Patch v2/game.exe",
+            "Tools/config.exe",
+            "Tools/README.txt",
+        ] {
+            file(&tmp.path().join(path));
+        }
+        let settings = Settings {
+            library_folders: vec![
+                display_path(tmp.path()),
+                display_path(&tmp.path().join("Game")),
+            ],
+            ..Default::default()
+        };
+        let events = std::cell::RefCell::new(Vec::new());
+        let result = scan_refresh_with_diagnostics(
+            &settings,
+            &ScanResult::default(),
+            &AtomicBool::new(false),
+            &mut |_| {},
+            &|root, path, message| {
+                events.borrow_mut().push((
+                    path.strip_prefix(root).unwrap().to_owned(),
+                    message.to_string(),
+                ));
+            },
+        );
+        assert_eq!(result.games, scan(&settings).games);
+        let events = events.into_inner();
+        for (path, reason) in [
+            ("Game/launcher.exe", "selected id="),
+            ("Game/story.exe", "reason=lower_priority"),
+            ("Game/sub", "reason=parent_executable"),
+            ("Patch v2", "reason=folder_rule rule=patch"),
+            ("Tools/config.exe", "reason=tool_executable rule=config"),
+            ("Tools", "no_eligible_exe"),
+            ("", "reason=already_visited"),
+        ] {
+            assert!(
+                events
+                    .iter()
+                    .any(|(p, message)| p == Path::new(path) && message.contains(reason)),
+                "{path} {reason}: {events:?}"
+            );
+        }
+        assert!(!events.iter().any(|(p, _)| p.ends_with("README.txt")));
+    }
+
+    #[test]
     fn chinese_release_notes_in_folder_names_do_not_hide_games() {
         let temp = tempfile::tempdir().unwrap();
         let names = [
@@ -652,7 +850,26 @@ mod tests {
             ),
             (&["MyGame.exe", "story_new.exe"], Some("story_new.exe")),
             (&["B.exe", "A.exe", "patch_chs.exe"], Some("A.exe")),
-            (&["setup.exe", "patch_chs.exe", "config.exe"], None),
+            (
+                &["setup.exe", "patch_chs.exe", "config.exe"],
+                Some("patch_chs.exe"),
+            ),
+            (&["Game_Patch.exe"], Some("Game_Patch.exe")),
+            (&["CN_PATCH.EXE"], Some("CN_PATCH.EXE")),
+            (&["GameProtect.exe"], Some("GameProtect.exe")),
+            (&["noa32.exe"], Some("noa32.exe")),
+            (&["ericomp.exe"], Some("ericomp.exe")),
+            (&["Dispatch_chs.exe", "Game.exe"], Some("Dispatch_chs.exe")),
+            (
+                &[
+                    "Setup.exe",
+                    "config.exe",
+                    "Unins001.exe",
+                    "UnityCrashHandler64.exe",
+                    "VC_redist.x64.exe",
+                ],
+                None,
+            ),
         ];
         for (index, (names, expected)) in cases.iter().enumerate() {
             let folder = temp.path().join(format!("Game {index}"));

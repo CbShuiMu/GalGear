@@ -134,6 +134,7 @@ pub(crate) fn render(html: &mut String, app: &App) {
         ("cloud", "settings.section_cloud"),
         ("library", "settings.section_library"),
         ("display", "settings.section_display"),
+        ("sound", "settings.section_sound"),
         ("system", "settings.section_system"),
         ("paths", "settings.section_paths"),
         ("about", "settings.section_update"),
@@ -159,6 +160,7 @@ pub(crate) fn render(html: &mut String, app: &App) {
         "cloud" => "settings.section_cloud",
         "library" => "settings.section_library",
         "display" => "settings.section_display",
+        "sound" => "settings.section_sound",
         "system" => "settings.section_system",
         "paths" => "settings.section_paths",
         "about" => "settings.section_update",
@@ -175,6 +177,7 @@ pub(crate) fn render(html: &mut String, app: &App) {
         "cloud" => cloud::render(html, app),
         "library" => library(html, app),
         "display" => display(html, app),
+        "sound" => sound(html, app),
         "system" => system(html, app),
         "paths" => paths(html, app),
         "about" => about(html, app),
@@ -182,6 +185,25 @@ pub(crate) fn render(html: &mut String, app: &App) {
     }
     html.push_str("</div></div>");
 }
+fn sound(html: &mut String, app: &App) {
+    let enabled = app.settings.switch_sound_enabled;
+    let volume = app.settings.switch_sound_volume.min(100);
+    let label = t(app, "settings.switch_sound");
+    let volume_label = t(app, "settings.switch_volume");
+    let _ = write!(
+        html,
+        r#"<section class="settings-card">
+        <div class="preference-row"><h3>{label}</h3>
+        <button id="switch-sound" class="preference-switch" role="switch" aria-label="{label}" aria-checked="{enabled}" data-action="switch-sound" {}><span></span></button></div>
+        <div class="preference-row"><h3><label for="switch-volume">{volume_label}</label></h3>
+        <div class="switch-volume"><input id="switch-volume" type="range" min="0" max="100" value="{volume}" data-select="switch-volume" aria-busy="{}" {}>
+        <output for="switch-volume">{volume}%</output></div></div></section>"#,
+        if app.busy() { "disabled" } else { "" },
+        app.busy(),
+        if enabled { "" } else { "disabled" },
+    );
+}
+
 fn options_start(html: &mut String, id: &str, label: &str) {
     write!(html,r#"<div id="settings-{}" class="segmented-control" role="group" aria-label="{}"><span class="segmented-thumb" data-render-key="selected-background" aria-hidden="true"></span>"#,esc(id),esc(label)).unwrap();
 }
@@ -423,7 +445,7 @@ fn source_field(
 fn library(html: &mut String, app: &App) {
     write!(html,r#"<section class="settings-card"><div class="panel-heading"><div><h2>{}</h2><p>{}</p></div><div class="library-settings-actions">{}{}</div></div>"#,t(app,"settings.folders"),t(app,"settings.folders_help"),button("import-open","",t(app,"import.button"),"database","secondary",app.busy()),button("choose-folder","",t(app,"settings.add_folder"),"create_new_folder","primary",app.busy())).unwrap();
     for path in &app.settings.library_folders {
-        write!(html,r#"<div class="folder-row"><span class="folder-symbol">{}</span><div><strong>{}</strong></div>{}</div>"#,icon("folder"),esc(path),button("remove-folder",path,t(app,"settings.remove_folder"),"close","quiet",app.busy())).unwrap();
+        write!(html,r#"<div class="folder-row"><span class="folder-symbol">{}</span><div><strong>{}</strong></div><span class="folder-actions">{}{}</span></div>"#,icon("folder"),esc(path),button("blocked-open",path,t(app,"library.blocked"),"block","quiet",app.busy()),button("remove-folder",path,t(app,"settings.remove_folder"),"close","quiet",app.busy())).unwrap();
     }
     if app.settings.library_folders.is_empty() {
         write!(html, "<p>{}</p>", t(app, "settings.no_folders")).unwrap();
