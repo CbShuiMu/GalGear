@@ -4,6 +4,9 @@ use wasm_bindgen::prelude::wasm_bindgen;
 #[wasm_bindgen]
 extern "C" {
     #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(catch, js_namespace = GalGearBridge)]
+    fn scan_event(detail: &str) -> Result<(), wasm_bindgen::JsValue>;
+    #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen(js_namespace = GalGearBridge, js_name = report_panic)]
     pub(crate) fn report_panic(message: &str);
     #[cfg(target_arch = "wasm32")]
@@ -59,3 +62,11 @@ pub(crate) fn reset_scroll() {}
 // Native event-routing tests exercise state changes without a browser DOM.
 #[cfg(test)]
 pub(crate) fn render(_html: &str) {}
+
+/// 仅传递固定事件名、计数和内部 ID，诊断通道故障不影响操作。
+pub(crate) fn scan_trace(detail: std::fmt::Arguments<'_>) {
+    #[cfg(target_arch = "wasm32")]
+    let _ = scan_event(&detail.to_string());
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = detail;
+}

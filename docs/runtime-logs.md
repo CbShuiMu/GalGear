@@ -14,14 +14,19 @@
 
 ## 排查游戏库漏扫
 
-在游戏库手动点击“刷新”，等扫描结束后打开本次启动的日志。找到最后一条带有 `full=true` 的 `scan_start`，用同一 `scan` 编号查找记录。启动、添加目录等后台增量扫描只记录摘要和异常。手动刷新还会记录目录和 EXE 的相对路径，可能包含游戏名称，分享前请检查并只截取相关行。
+从问题发生时的 `scan_start` 按编号查找同次扫描。启动、添加目录等自动扫描为 `full=false`，手动刷新为 `full=true`，两者均记录明细。自动扫描可复用文件缓存。日志可能包含游戏名称和目录路径，分享前请检查，优先截取相关行。
 
-- `scan_detail` 的 `library` 按设置中的库顺序从 1 开始，`path` 相对于该库，空路径表示库根。搜索游戏目录名，找不到时逐级搜索父目录。被跳过的目录不会继续枚举其内容。
+- `scan_detail` 的 `library` 按设置中的库顺序从 1 开始。`root_path` 记录脱敏后的库路径，普通遍历的 `path` 相对于对应库，空路径表示库根。搜索不到游戏名时逐级搜索父目录。被跳过的目录不会继续枚举其内容。
+- `exe_choice` 记录候选数量和优先级，依次为 launcher、localized、new、default、patch，同级按路径排序。`cache` 的 decision 分为 miss（无旧条目）、hit（复用）、invalidated（文件指纹变化）和 refresh（强制重读）。`candidate_changed` 比较扫描候选与旧启动项，`preserved_executable` 标出沿用的旧路径，库外显示为 [external]。
+- `child_game` 表示子目录已识别到游戏，忽略库根目录的 EXE。`root_fallback` 表示子目录没有找到游戏，改用根目录的 EXE。
 - `user_blocked` 表示用户已屏蔽该目录，可在设置中打开相应游戏库的“已屏蔽文件夹”恢复。
 - `folder_rule` 和 `tool_executable` 的 `rule` 表示命中的目录或程序过滤规则。`no_eligible_exe` 表示本层没有可选程序，`children` 为待查子目录数。`selected` 表示自动选中的候选，已有条目可能沿用已配置的启动程序。`lower_priority` 表示同目录有更优先的候选，`parent_executable` 表示上级已选中程序，停止递归。
 - `symlink`、`already_visited`、`duplicate_id` 分别指链接、重复访问和条目合并。`depth_limit`、`folder_limit` 表示达到扫描限制。`error` 带有失败操作、错误类型和系统错误码。
 - 按 `selected` 的 `id` 查找保存成功后的 `scan_result`。`pending` 表示待确认资料，`confirmed` 表示已确认，`excluded` 表示已排除，`invalid_exe` 表示启动路径不符合 EXE 要求，`removed_during_scan` 表示扫描过程中已移除。
-- `scan_candidates` 是去重后的候选数，`scan_end` 的 `catalog` 包含保留的旧条目。检查 `cancelled` 和警告数。若出现 `scan_failed`，按错误码排查，不能仅凭候选记录认定保存成功。
+- `scan_result` 中 `source` 区分 scan、cache、manual 和 excluded_entry。`reason=missing_from_scan` 表示本次未发现但从旧目录缓存保留，不代表文件一定被删除。`catalog_folder` 可按 ID 追溯旧目录。`previous_available` 和 `available` 对照启动路径可用性；不可用时在提交后检查目录，`directory` 区分 missing、not_directory、present、inaccessible 和 unchecked。离线磁盘也可能返回 missing。`superseded_root` 表示子目录游戏取代旧版误识别的待确认根目录，`not_retained` 表示旧记录未被合并。
+- `scan_stage` 分别记录遍历、封面、合并和保存耗时。`scan_candidates` 是去重后的候选数。`scan_summary` 的 EXE 数只含已遍历目录，detected = new + existing，catalog = confirmed + pending。retained 是其中未被本次扫描发现的保留项，unavailable 是启动路径不可用的条目，missing 只统计其中目录不存在的条目。检查 `scan_end` 的 cancelled 和警告数，取消时计数只代表已处理部分，`scan_failed` 按错误码排查。
+- `scan_ui` 关联最近一次返回给前端的扫描，0 表示尚未收到扫描结果。`setup_state` 记录可展示数量、待确认行数和暂缓数，`setup_items` 分批记录待确认或暂缓 ID。`setup_search` 与 `setup_match` 通过 request 关联，记录数据源、自动匹配、候选数量、匹配或保存结果，不记录搜索词和响应正文。`setup_close` 记录关闭原因。`library_view` 的 matched 是实际进入游戏库或收藏页后筛选匹配的总数，含尚未滚动到的条目。
+- `folder_action` 独立记录屏蔽、单项恢复、全部恢复及结果，成功时包含路径与前后计数，失败时记录错误码。
 
 ## 黑屏和界面无响应
 

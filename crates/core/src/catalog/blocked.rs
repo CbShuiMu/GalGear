@@ -7,12 +7,20 @@ fn under(path: &str, root: &str) -> bool {
     Path::new(&path_key(path)).starts_with(path_key(root))
 }
 
+// 旧版允许误屏蔽整个库。忽略这类记录，保留原始配置以便在设置里解除。
+fn covers_library(settings: &Settings, folder: &str) -> bool {
+    settings
+        .library_folders
+        .iter()
+        .any(|root| under(root, folder))
+}
+
 pub(crate) fn contains(settings: &Settings, path: &Path) -> bool {
     !settings.blocked_scan_folders.is_empty()
         && settings
             .blocked_scan_folders
             .iter()
-            .any(|root| under(&path.to_string_lossy(), root))
+            .any(|root| under(&path.to_string_lossy(), root) && !covers_library(settings, root))
 }
 
 pub(crate) fn hides(settings: &Settings, game: &Game) -> bool {
@@ -26,6 +34,9 @@ pub(crate) fn hides(settings: &Settings, game: &Game) -> bool {
 
 /// 只允许从仍在当前库中的待确认扫描记录读取目标路径。
 pub fn block(settings: &mut Settings, game: &Game) -> Result<(), Message> {
+    if covers_library(settings, &game.folder) {
+        return Err(Message::new("setup.block_root"));
+    }
     if !settings
         .library_folders
         .iter()

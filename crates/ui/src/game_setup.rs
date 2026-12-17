@@ -1,5 +1,6 @@
 //! Batch association and executable confirmation, with independent row drafts.
 use crate::{
+    bridge::scan_trace,
     choices,
     models::{Game, Resource, Settings, SetupSaveProgress, SetupSaveStage},
     preferences,
@@ -16,6 +17,7 @@ use std::{collections::BTreeMap, collections::BTreeSet, fmt::Write};
 #[derive(Default)]
 pub(crate) struct State {
     pub open: bool,
+    pub(crate) report_scan: bool,
     rematch: Option<String>,
     block_target: Option<String>,
     viewport: Viewport,
@@ -285,6 +287,10 @@ pub(crate) fn sync(app: &mut App) {
         .filter(|game| needed(app, game) && !row_ids.contains(game.id.as_str()))
         .map(|game| draft(app, game))
         .collect();
+    let report = std::mem::take(&mut app.setup.report_scan) || !additions.is_empty();
+    if app.setup.open && app.setup.rows.is_empty() && additions.is_empty() {
+        scan_trace(format_args!("setup_close reason=removed_from_catalog"));
+    }
     if !additions.is_empty() {
         if !app.setup.open {
             app.setup.viewport = Viewport::default();
@@ -296,6 +302,61 @@ pub(crate) fn sync(app: &mut App) {
     }
     if app.setup.rows.is_empty() {
         app.setup.open = false;
+    }
+    if report {
+        let visible_count = app
+            .catalog
+            .games
+            .iter()
+            .filter(|g| visible(&app.settings, g))
+            .count();
+        scan_trace(format_args!(
+            "setup_state open={} rows={} catalog={} visible={} deferred={}",
+            app.setup.open,
+            app.setup.rows.len(),
+            app.catalog.games.len(),
+            visible_count,
+            app.setup.deferred.len()
+        ));
+        trace_rows("pending", &app.setup.rows);
+    }
+}
+
+fn trace_rows(status: &str, rows: &[Draft]) {
+    // 分批报告完整草稿，避免虚拟滚动漏记屏幕外的条目或逐行发 IPC。
+    for batch in rows.chunks(100) {
+        let ids = batch
+            .iter()
+            .map(|row| log_id(&row.id))
+            .collect::<Vec<_>>()
+            .join(",");
+        scan_trace(format_args!("setup_items status={status} ids={ids}"));
+    }
+}
+
+fn log_source(row: &Draft) -> &str {
+    match row.source.as_str() {
+        "nextmoe" | "vndb" | "2dfan" | "bangumi" | "erogamescape" | "ymgal" => row.source.as_str(),
+        _ => "other",
+    }
+}
+
+fn trace_search(row: &Draft) {
+    if let Some(request) = row.search_request {
+        scan_trace(format_args!(
+            "setup_search id={} request={request} source={} automatic={}",
+            log_id(&row.id),
+            log_source(row),
+            row.automatic
+        ));
+    }
+}
+
+fn log_id(id: &str) -> &str {
+    if id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        id
+    } else {
+        "other"
     }
 }
 
@@ -358,6 +419,7 @@ fn pump(app: &mut App) {
     for _ in 0..slots {
         if let Some(row) = app.setup.rows.iter_mut().find(|row| row.automatic && row.search_request.is_none()) {
             row.search_request = Some(app.requests.next_id());
+            trace_search(row);
             let (id, source, query) = (row.id.clone(), row.source.clone(), row.query.clone());
             issue(app, Pending::SetupSearch(id), "search_metadata", json!({"query":query,"source":source}));
             continue;
@@ -529,6 +591,17 @@ pub(crate) fn render_progress(html: &mut String, app: &App) {
     }
 }
 
+fn can_block_folder(settings: &Settings, game: &Game) -> bool {
+    let key = |path: &str| path.replace('\\', "/").trim_end_matches('/').to_lowercase();
+    let folder = key(&game.folder);
+    !settings.manual_games.iter().any(|g| g.id == game.id)
+        && !settings.library_folders.iter().any(|root| {
+            key(root)
+                .strip_prefix(&folder)
+                .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with('/'))
+        })
+}
+
 pub(crate) fn dispatch(app: &mut App, action: &str, value: &str) -> bool {
     if !action.starts_with("setup-") {
         return false;
@@ -549,9 +622,15 @@ pub(crate) fn dispatch(app: &mut App, action: &str, value: &str) -> bool {
         return true;
     }
     if action == "setup-block-folder" {
-        if app.setup.rematch.is_none() && !app.setup.busy() && !app.library.scanning
+        if app.setup.rematch.is_none()
+            && !app.setup.busy()
+            && !app.library.scanning
             && app.setup.rows.iter().any(|row| row.id == value)
-            && !app.settings.manual_games.iter().any(|g| g.id == value)
+            && app
+                .catalog
+                .games
+                .iter()
+                .any(|g| g.id == value && can_block_folder(&app.settings, g))
         {
             app.choices.open = None;
             app.setup.block_target = Some(value.into());
@@ -565,12 +644,24 @@ pub(crate) fn dispatch(app: &mut App, action: &str, value: &str) -> bool {
                 row.search_request = None;
             }
         }
+        scan_trace(format_args!("setup_auto action=stop"));
         finish_progress(app, true);
         return true;
     }
     if action == "setup-defer-all" {
         if !app.setup.busy() {
-            if app.setup.rematch.take().is_none() {
+            let rematch = app.setup.rematch.take().is_some();
+            scan_trace(format_args!(
+                "setup_close reason={} rows={}",
+                if rematch {
+                    "cancel_rematch"
+                } else {
+                    "defer_all"
+                },
+                app.setup.rows.len()
+            ));
+            if !rematch {
+                trace_rows("deferred", &app.setup.rows);
                 app.setup
                     .deferred
                     .extend(app.setup.rows.iter().map(|row| row.id.clone()));
@@ -608,7 +699,14 @@ pub(crate) fn dispatch(app: &mut App, action: &str, value: &str) -> bool {
                 if row.searched { empty += 1; }
                 total += 1;
             }
-            app.setup.progress = Some(ScrapeProgress { total, completed: empty, failed: empty });
+            scan_trace(format_args!(
+                "setup_auto action=start total={total} empty={empty}"
+            ));
+            app.setup.progress = Some(ScrapeProgress {
+                total,
+                completed: empty,
+                failed: empty,
+            });
             pump(app);
         }
         return true;
@@ -639,6 +737,7 @@ pub(crate) fn dispatch(app: &mut App, action: &str, value: &str) -> bool {
         }
         "setup-search" if !row.source.is_empty() && !row.query.trim().is_empty() => {
             row.search_request = Some(app.requests.next_id());
+            trace_search(row);
             row.candidates.clear();
             row.url.clear();
         row.confirmed = false;
@@ -755,11 +854,19 @@ pub(crate) fn resolve(
         return false;
     };
     let Some(index) = app.setup.rows.iter().position(|row| row.id == *id) else {
+        scan_trace(format_args!(
+            "setup_match id={} request={request_id} decision=row_closed",
+            log_id(id)
+        ));
         pump(app);
         return true;
     };
     let row = &mut app.setup.rows[index];
     if matches!(kind, Pending::SetupSearch(_)) && row.search_request != Some(request_id) {
+        scan_trace(format_args!(
+            "setup_match id={} request={request_id} decision=stale",
+            log_id(id)
+        ));
         pump(app);
         return true;
     }
@@ -829,6 +936,28 @@ pub(crate) fn resolve(
         })()
         .map_err(|error| Message::detail("error.read_data", error))
     };
+    let row = &app.setup.rows[index];
+    let source = log_source(row);
+    let operation = match kind {
+        Pending::SetupSearch(_) => "search",
+        Pending::SetupSave(_) => "save",
+        _ => "choose_executable",
+    };
+    let decision = match kind {
+        _ if result.is_err() => "error",
+        Pending::SetupSave(_) => "saved",
+        Pending::SetupExecutable(_) => "picker_returned",
+        _ if row.candidates.is_empty() => "no_match",
+        _ if !automatic => "manual_search",
+        _ if !row.confirmed => "needs_review",
+        _ if row.candidates.len() == 1 => "single_match",
+        _ => "exact_title",
+    };
+    scan_trace(format_args!(
+        "setup_match id={} request={request_id} operation={operation} source={source} automatic={automatic} candidates={} decision={decision}",
+        log_id(id),
+        row.candidates.len()
+    ));
     if automatic && let Some(progress) = &mut app.setup.progress {
         progress.completed += 1;
         if result.is_err() || !app.setup.rows[index].confirmed {
@@ -866,6 +995,7 @@ pub(crate) fn resolve(
     if matches!(kind, Pending::SetupSearch(_) | Pending::SetupSave(_)) {
         pump(app);
         if app.setup.rows.is_empty() {
+            scan_trace(format_args!("setup_close reason=completed"));
             app.setup.open = false;
         }
     }
@@ -1052,7 +1182,7 @@ pub(crate) fn render(html: &mut String, app: &App) {
             );
         }
         write!(html,r#"<div class="setup-row-actions"><button type="button" class="icon-button setup-launcher-check" data-action="setup-confirm-launcher" data-value="{}" aria-pressed="{}" aria-label="{}" title="{}" {}>{}</button>"#,esc(&row.id),row.confirmed,f(app,"setup.confirm_for",&[("name",&game.title)]),t(app,"common.confirm"),if row.locked() || row.url.is_empty() {"disabled"} else {""},icon("check")).unwrap();
-        if app.setup.rematch.is_none() && !app.settings.manual_games.iter().any(|g| g.id == row.id) {
+        if app.setup.rematch.is_none() && can_block_folder(&app.settings, game) {
             let label = f(app, "setup.block_folder", &[("path", &game.folder)]);
             write!(html, r#"<button type="button" class="icon-button setup-block-folder danger" aria-haspopup="dialog" data-action="setup-block-folder" data-value="{}" aria-label="{}" title="{}" {}>{}</button>"#,
                 esc(&row.id), label, label, if busy || app.library.scanning || app.busy() {"disabled"} else {""}, icon("block")).unwrap();

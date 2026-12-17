@@ -321,12 +321,30 @@ pub fn merge_with_diagnostics(
         .iter()
         .map(|path| crate::config::path_key(path))
         .collect();
+    // 子目录已识别时，不从旧缓存重新加入曾被当成游戏的待确认根目录。
+    let populated_roots: HashSet<_> = fresh
+        .games
+        .iter()
+        .filter(|g| g.folder != g.library)
+        .map(|g| crate::config::path_key(&g.library))
+        .collect();
     for game in old
         .games
         .iter()
         .chain(settings.manual_games.iter())
         .chain(settings.excluded_entries.values())
     {
+        if !manual_ids.contains(game.id.as_str())
+            && !settings.excluded_entries.contains_key(&game.id)
+            && populated_roots.contains(&crate::config::path_key(&game.folder))
+            && settings
+                .game_edits
+                .get(&game.id)
+                .is_some_and(|edit| edit.setup_pending && !edit.setup_confirmed)
+        {
+            report(game, "superseded_root");
+            continue;
+        }
         if !positions.contains_key(&game.id)
             && (libraries.contains(&crate::config::path_key(&game.library))
                 || manual_ids.contains(game.id.as_str())

@@ -193,6 +193,7 @@ pub fn resolve(id: u32, success: bool, payload: &str) {
                             app.library.dialog = None;
                             crate::startup::refresh_library(&mut app);
                         } else {
+                            app.setup.report_scan = true;
                             show_toast(&mut app, Message::new("setup.folder_blocked"), false);
                         }
                         if let Some(warning) = data.warning {
@@ -395,6 +396,7 @@ pub fn resolve(id: u32, success: bool, payload: &str) {
                             &mut app.catalog,
                             serde_json::from_str(payload).map_err(|e| e.to_string())?,
                         );
+                        app.setup.report_scan = true;
                         let excluded = app.settings.excluded_games.clone();
                         app.catalog.games.retain(|g| !excluded.contains(&g.id));
                         issue(&mut app, Pending::Preferences, "get_preferences", json!({}));

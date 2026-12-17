@@ -3174,6 +3174,11 @@
     "ja-JP": "ブロックする",
     "en-US": "Block folder"
   },
+  "setup.block_root": {
+    "zh-CN": "无法屏蔽游戏库根目录或包含游戏库的文件夹。",
+    "ja-JP": "ゲームライブラリのルートまたはその親フォルダーはブロックできません。",
+    "en-US": "You cannot block a library root or a folder containing a library."
+  },
   "setup.block_folder": {
     "zh-CN": "屏蔽文件夹及其子目录 {path}",
     "ja-JP": "このフォルダーとサブフォルダーをブロック {path}",

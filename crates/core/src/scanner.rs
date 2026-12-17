@@ -34,7 +34,7 @@ pub fn scan_incremental(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(&ScanResult),
 ) -> ScanResult {
-    scan_known(settings, previous, cancel, progress, true, &|_, _, _| {})
+    scan_with_diagnostics(settings, previous, cancel, progress, true, &|_, _, _| {}).0
 }
 
 /// 全量重新读取文件与封面，同时沿用已有安装记录的身份及启动项。
@@ -44,7 +44,7 @@ pub fn scan_refresh(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(&ScanResult),
 ) -> ScanResult {
-    scan_known(settings, previous, cancel, progress, false, &|_, _, _| {})
+    scan_with_diagnostics(settings, previous, cancel, progress, false, &|_, _, _| {}).0
 }
 
 /// 在全量刷新中同步报告目录和启动程序的判定。回调依次接收库根、相关路径和诊断信息。
@@ -56,7 +56,7 @@ pub fn scan_refresh_with_diagnostics(
     progress: &mut dyn FnMut(&ScanResult),
     report: &dyn Fn(&Path, &Path, std::fmt::Arguments<'_>),
 ) -> ScanResult {
-    scan_known(settings, previous, cancel, progress, false, report)
+    scan_with_diagnostics(settings, previous, cancel, progress, false, report).0
 }
 
 struct ScanCache<'a> {
@@ -65,14 +65,26 @@ struct ScanCache<'a> {
     reuse_files: bool,
 }
 
-fn scan_known(
+/// 仅统计实际遍历的目录和文件。计数不写入游戏库缓存。
+#[derive(Default)]
+pub struct ScanStats {
+    pub exe_found: usize,
+    pub exe_filtered: usize,
+    pub duplicates: usize,
+    pub blocked: usize,
+    pub cache_hits: usize,
+}
+
+/// 全量或增量扫描并同步报告判定，返回本次扫描统计。调用方须脱敏路径。
+pub fn scan_with_diagnostics(
     settings: &Settings,
     previous: &ScanResult,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(&ScanResult),
     reuse_files: bool,
     report: &dyn Fn(&Path, &Path, std::fmt::Arguments<'_>),
-) -> ScanResult {
+) -> (ScanResult, ScanStats) {
+    let mut stats = ScanStats::default();
     let cache = ScanCache {
         report,
         installed: InstalledGames::new(&previous.games, settings),
@@ -117,6 +129,7 @@ fn scan_known(
         let completed_before = result.units_completed;
         report(root, root, format_args!("root units={units}"));
         if blocked::contains(settings, root) {
+            stats.blocked += 1;
             report(root, root, format_args!("skip reason=user_blocked"));
             result.units_completed += 1;
             progress(&result);
@@ -146,6 +159,7 @@ fn scan_known(
             cancel,
             progress,
             &cache,
+            &mut stats,
         );
         if !cancel.load(Ordering::Relaxed) {
             result.units_completed = completed_before + units;
@@ -161,6 +175,7 @@ fn scan_known(
     for game in result.games.drain(..) {
         match grouped.get(&game.id) {
             Some(previous) if previous.executable.is_some() => {
+                stats.duplicates += 1;
                 report(
                     Path::new(&game.library),
                     Path::new(&game.folder),
@@ -176,7 +191,7 @@ fn scan_known(
     result
         .games
         .sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
-    result
+    (result, stats)
 }
 
 #[allow(clippy::too_many_arguments)] // A bounded recursive visitor sharing scan state.
@@ -191,6 +206,7 @@ fn visit(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(&ScanResult),
     cache: &ScanCache<'_>,
+    stats: &mut ScanStats,
 ) {
     if cancel.load(Ordering::Relaxed) {
         return;
@@ -293,6 +309,7 @@ fn visit(
             files.push(entry.path());
         } else if kind.is_dir() {
             if blocked::contains(settings, &entry.path()) {
+                stats.blocked += 1;
                 trace(&entry.path(), format_args!("skip reason=user_blocked"));
             } else if let Some(rule) = skip_folder(&entry.file_name().to_string_lossy()) {
                 trace(
@@ -306,7 +323,69 @@ fn visit(
     }
     files.sort();
     children.sort();
-    let executable = choose_executable(&files, &trace);
+    let executable = choose_executable(&files, stats, &trace);
+    // 根目录可能混放安装包。普通游戏目录仍在发现 EXE 时停止下钻。
+    if depth == 0 || executable.is_none() {
+        let container =
+            depth > 0 && (is_collection(&file_name(dir)) || looks_like_container(&children));
+        let previous = result.games.len();
+        if executable.is_none() {
+            trace(
+                dir,
+                format_args!(
+                    "no_eligible_exe children={} container={container}",
+                    children.len()
+                ),
+            );
+        }
+        for child in &children {
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            let child_unit = if depth == 0 || container {
+                if is_collection(&file_name(child)) {
+                    None
+                } else {
+                    Some(child.as_path())
+                }
+            } else {
+                unit
+            };
+            visit(
+                root,
+                child,
+                child_unit,
+                depth + 1,
+                settings,
+                seen,
+                result,
+                cancel,
+                progress,
+                cache,
+                stats,
+            );
+            if depth == 0 {
+                result.units_completed = (result.units_completed + 1).min(result.units_total);
+                progress(result);
+            }
+        }
+        let Some(candidate) = &executable else { return };
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        // 重叠库的子目录可能已由前一个根扫描，不能因此误触发兜底。
+        let key = crate::config::path_key(&display_path(root));
+        if result.games.len() > previous
+            || result
+                .games
+                .iter()
+                .any(|g| Path::new(&crate::config::path_key(&g.folder)).starts_with(&key))
+        {
+            trace(candidate, format_args!("skip reason=child_game"));
+            return;
+        }
+        trace(candidate, format_args!("root_fallback"));
+    }
     if let Some(selected) = &executable {
         let folder = unit.unwrap_or(dir);
         let identity = fs::canonicalize(folder).unwrap_or_else(|_| folder.to_owned());
@@ -319,15 +398,16 @@ fn visit(
             .installed
             .find(&display_path(dir), detected_executable.as_deref());
         let id = existing.map(|game| game.id.clone()).unwrap_or(id);
+        let skipped = if depth == 0 { &[][..] } else { &children[..] };
         trace(
             selected,
             format_args!(
                 "selected id={id} existing={} children_skipped={}",
                 existing.is_some(),
-                children.len()
+                skipped.len()
             ),
         );
-        for child in &children {
+        for child in skipped {
             trace(child, format_args!("skip reason=parent_executable id={id}"));
         }
         let title = crate::catalog::title::from_directory(dir);
@@ -355,10 +435,28 @@ fn visit(
             }
         }
         let scan_stamp = format!("{:x}", stamp.finalize());
+        let hit = cache.reuse_files && existing.is_some_and(|game| game.scan_stamp == scan_stamp);
+        let decision = match existing {
+            None => "miss",
+            Some(_) if !cache.reuse_files => "refresh",
+            Some(_) if hit => "hit",
+            Some(_) => "invalidated",
+        };
+        let changed = existing.is_some_and(|g| g.executable != detected_executable);
+        trace(
+            selected,
+            format_args!("cache id={id} decision={decision} candidate_changed={changed}"),
+        );
+        if changed && let Some(path) = existing.and_then(|g| g.executable.as_deref()) {
+            trace(
+                Path::new(path),
+                format_args!("preserved_executable id={id}"),
+            );
+        }
         if let Some(game) = existing
-            && cache.reuse_files
-            && game.scan_stamp == scan_stamp
+            && hit
         {
+            stats.cache_hits += 1;
             let mut game = game.clone();
             // 文件缓存可复用，尚未关联资料的扫描名称仍按当前命名规则生成。
             if game.metadata.is_none()
@@ -412,45 +510,6 @@ fn visit(
                 scan_stamp,
                 metadata_warning: None,
             });
-            progress(result);
-        }
-        return;
-    }
-    let container = is_collection(&file_name(dir)) || looks_like_container(&children);
-    trace(
-        dir,
-        format_args!(
-            "no_eligible_exe children={} container={container}",
-            children.len()
-        ),
-    );
-    for child in children {
-        if cancel.load(Ordering::Relaxed) {
-            break;
-        }
-        let child_unit = if depth == 0 || container {
-            if is_collection(&file_name(&child)) {
-                None
-            } else {
-                Some(child.as_path())
-            }
-        } else {
-            unit
-        };
-        visit(
-            root,
-            &child,
-            child_unit,
-            depth + 1,
-            settings,
-            seen,
-            result,
-            cancel,
-            progress,
-            cache,
-        );
-        if depth == 0 {
-            result.units_completed = (result.units_completed + 1).min(result.units_total);
             progress(result);
         }
     }
@@ -523,41 +582,57 @@ fn skip_folder(name: &str) -> Option<&'static str> {
 
 fn choose_executable(
     files: &[PathBuf],
+    stats: &mut ScanStats,
     trace: &dyn Fn(&Path, std::fmt::Arguments<'_>),
 ) -> Option<PathBuf> {
     let mut choices: Vec<_> = files
         .iter()
         .filter(|p| extension(p) == "exe")
         .filter(|p| {
+            stats.exe_found += 1;
             if let Some(rule) = tool_executable(p) {
+                stats.exe_filtered += 1;
                 trace(p, format_args!("skip reason=tool_executable rule={rule}"));
                 return false;
             }
             true
         })
         .collect();
-    choices.sort_by_key(|p| {
+    let priority = |p: &Path| {
         let name = file_name(p).to_lowercase();
         // 汉化补丁也可能是唯一的启动入口，有普通候选时再让位。
         if name
             .split(|c: char| !c.is_ascii_alphanumeric())
             .any(|part| part == "patch")
         {
-            4
+            (4, "patch")
         } else if name == "launcher.exe" {
-            0
+            (0, "launcher")
         } else if name.contains("chs") || name.contains("_cn") || name.contains("中文") {
-            1
+            (1, "localized")
         } else if name.contains("new") {
-            2
+            (2, "new")
         } else {
-            3
+            (3, "default")
         }
-    });
+    };
+    choices.sort_by_key(|p| priority(p).0);
+    let winner = choices.first()?;
+    trace(
+        winner,
+        format_args!(
+            "exe_choice priority={} eligible={} tie_break=path",
+            priority(winner).1,
+            choices.len()
+        ),
+    );
     for other in choices.iter().skip(1) {
-        trace(other, format_args!("skip reason=lower_priority"));
+        trace(
+            other,
+            format_args!("skip reason=lower_priority priority={}", priority(other).1),
+        );
     }
-    choices.first().map(|p| (*p).clone())
+    Some((*winner).clone())
 }
 
 fn tool_executable(path: &Path) -> Option<&'static str> {
@@ -784,6 +859,10 @@ mod tests {
         let events = events.into_inner();
         for (path, reason) in [
             ("Game/launcher.exe", "selected id="),
+            (
+                "Game/launcher.exe",
+                "exe_choice priority=launcher eligible=2",
+            ),
             ("Game/story.exe", "reason=lower_priority"),
             ("Game/sub", "reason=parent_executable"),
             ("Patch v2", "reason=folder_rule rule=patch"),
@@ -799,6 +878,44 @@ mod tests {
             );
         }
         assert!(!events.iter().any(|(p, _)| p.ends_with("README.txt")));
+    }
+
+    #[test]
+    fn incremental_diagnostics_distinguish_changed_files_and_cached_launchers() {
+        let temp = tempfile::tempdir().unwrap();
+        let game = temp.path().join("Game");
+        file(&game.join("story.exe"));
+        file(&game.join("config.exe"));
+        let settings = Settings {
+            library_folders: vec![display_path(temp.path())],
+            ..Default::default()
+        };
+        let previous = scan(&settings);
+        for changed in [false, true] {
+            if changed {
+                file(&game.join("launcher.exe"));
+            }
+            let events = std::cell::RefCell::new(Vec::new());
+            let (result, stats) = scan_with_diagnostics(
+                &settings,
+                &previous,
+                &AtomicBool::new(false),
+                &mut |_| {},
+                true,
+                &|_, _, message| events.borrow_mut().push(message.to_string()),
+            );
+            assert_eq!(result.games[0].executable, previous.games[0].executable);
+            assert_eq!(stats.exe_found, if changed { 3 } else { 2 });
+            assert_eq!(stats.exe_filtered, 1);
+            assert_eq!(stats.cache_hits, usize::from(!changed));
+            let events = events.into_inner().join(" ");
+            assert!(events.contains(if changed {
+                "decision=invalidated"
+            } else {
+                "decision=hit"
+            }));
+            assert_eq!(events.contains("preserved_executable"), changed);
+        }
     }
 
     #[test]
@@ -1014,6 +1131,49 @@ mod tests {
             )
         );
         assert!(!result.games.iter().any(|g| g.title == "作二"));
+    }
+
+    #[test]
+    fn root_exe_is_only_a_fallback_and_cannot_block_the_library() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        file(&root.join("第1步 Voicemeeter8Setup 英文版.exe"));
+        file(&root.join("第2步 Voicemeeter 汉化补丁.exe"));
+        file(&root.join("Tools/config.exe"));
+        let mut settings = Settings {
+            library_folders: vec![display_path(root)],
+            ..Default::default()
+        };
+        let old = scan(&settings);
+        assert_eq!(old.games.len(), 1);
+        let fallback = &old.games[0];
+        assert_eq!(fallback.folder, display_path(root));
+        crate::game_setup::mark_new(&mut settings, &old.games, &Default::default());
+        assert!(blocked::block(&mut settings, fallback).is_err());
+        assert!(settings.blocked_scan_folders.is_empty());
+        settings.blocked_scan_folders.push(display_path(root));
+        file(&root.join("任性highspec 汉化双版本/Game.exe"));
+        file(&root.join("任性highspec 汉化双版本/bin/helper.exe"));
+        file(&root.join("樱花，萌放/Game.exe"));
+        let fresh = scan(&settings);
+        assert_eq!(fresh.games.len(), 2);
+        assert_eq!(fresh.units_completed, fresh.units_total);
+        assert!(
+            fresh
+                .games
+                .iter()
+                .all(|g| g.executable.as_deref().unwrap().ends_with("Game.exe"))
+        );
+        assert_eq!(
+            crate::catalog::merge(fresh.clone(), &old, &settings)
+                .games
+                .len(),
+            2
+        );
+        let edit = settings.game_edits.get_mut(&fallback.id).unwrap();
+        edit.setup_confirmed = true;
+        edit.setup_pending = false;
+        assert_eq!(crate::catalog::merge(fresh, &old, &settings).games.len(), 3);
     }
 
     #[test]

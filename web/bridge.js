@@ -547,9 +547,18 @@ function renderFrame(html) {
       : hasEditor || hasLibraryDialog || startupDialog ? 'dialog'
       : hasDialog ? 'detail' : 'none';
     window.GalGearDiagnostics?.viewApplied(pane?.dataset.scrollKey, overlay);
+    const page = document.querySelector('.library-page[data-matched]');
+    const snapshot = page && `library_view page=${pane?.dataset.scrollKey?.split(':')[0]} matched=${page.dataset.matched} filtered=${page.dataset.filtered}`;
+    if (snapshot && snapshot !== lastLibraryView) window.GalGearBridge.scan_event(snapshot);
+    lastLibraryView = snapshot;
 }
 
+let lastLibraryView;
+let latestScan = 0;
 window.GalGearBridge = {
+  scan_event(detail) {
+    window.GalGearDiagnostics?.scan?.(latestScan, detail);
+  },
   local_date_time(seconds) {
     const date = new Date(seconds * 1000);
     if (!Number.isFinite(date.getTime())) return '';
@@ -644,6 +653,10 @@ window.GalGearBridge = {
       if (!window.__TAURI__?.core) throw { key: 'error.desktop', args: {} };
       const args = JSON.parse(payload);
       const result = await (window.GalGearDiagnostics?.invoke || window.__TAURI__.core.invoke)(command, args);
+      if (command === 'scan_library') {
+        latestScan = result?.scan_id ?? 0;
+        lastLibraryView = null;
+      }
       const resolve = () => ui.resolve(id, true, JSON.stringify(result ?? null));
       if (command === 'change_blocked_folders' && args.change?.action === 'block') {
         await animateBlockedRow(args.change.id, resolve);

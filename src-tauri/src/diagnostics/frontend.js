@@ -60,6 +60,7 @@
     error: error => report({kind: 'javascript_error', detail: text(error)}),
     panic: message => report({kind: 'wasm_panic', detail: `${message}\n${new Error().stack || ''}`}),
     ready: () => report({kind: 'ready', detail: navigator.userAgent}),
+    scan: (scan, detail) => report({kind: 'scan_ui', scan, detail}),
     viewApplied,
   };
   window.GalGearDiagnostics.invoke = async (command, args, options) => {

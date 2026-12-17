@@ -1,5 +1,6 @@
 //! Library scanning and membership commands.
 pub(crate) mod blocked;
+mod scan_log;
 use crate::{
     covers::prepare_cover, dialogs, state::AppState, state::find_game, state::persist_game,
     state::snapshot,
@@ -52,11 +53,19 @@ pub(crate) fn reorder_games(ids: Vec<String>, before: Option<String>, state: Sta
     })
 }
 
-pub(crate) async fn refresh(
+/// 扫描编号仅随本次命令响应返回，不写入目录缓存。
+#[derive(serde::Serialize)]
+pub(crate) struct ScanResponse {
+    scan_id: usize,
+    #[serde(flatten)]
+    catalog: ScanResult,
+}
+
+async fn refresh(
     state: &AppState,
     app: &tauri::AppHandle,
     full: bool,
-) -> Result<ScanResult, Message> {
+) -> Result<ScanResponse, Message> {
     if state.scan.scanning.swap(true, Ordering::SeqCst) {
         return Err(Message::new("error.scan_running"));
     }
@@ -79,7 +88,7 @@ pub(crate) async fn refresh(
             error.key
         ),
     }
-    result
+    result.map(|catalog| ScanResponse { scan_id, catalog })
 }
 
 async fn run_scan(
@@ -117,20 +126,22 @@ async fn run_scan(
             let _ = handle.emit("scan-progress", serde_json::json!({"folders_scanned":data.folders_scanned,"completed":data.units_completed,"total":data.units_total}));
             last = std::time::Instant::now();
         };
-        let mut result = if full {
-            let roots: std::collections::HashMap<_, _> = settings.library_folders.iter()
-                .enumerate().map(|(i, root)| (std::path::Path::new(root), i + 1)).collect();
-            scanner::scan_refresh_with_diagnostics(
-                &settings, &previous, &cancel, &mut progress,
-                &|root, path, event| {
-                    let library = roots.get(root).copied().unwrap_or_default();
-                    let relative = path.strip_prefix(root).unwrap_or(std::path::Path::new("?"));
-                    log::info!("scan_detail scan={scan_id} library={library} {event} path={}", relative.display());
-                },
-            )
-        } else {
-            scanner::scan_incremental(&settings, &previous, &cancel, &mut progress)
-        };
+        let started = std::time::Instant::now();
+        let roots: std::collections::HashMap<_, _> = settings.library_folders.iter()
+            .enumerate().map(|(i, root)| (std::path::Path::new(root), i + 1)).collect();
+        for (i, root) in settings.library_folders.iter().enumerate() {
+            log::info!("scan_detail scan={scan_id} library={} root_path path={root}", i + 1);
+        }
+        let (mut result, stats) = scanner::scan_with_diagnostics(
+            &settings, &previous, &cancel, &mut progress, !full,
+            &|root, path, event| {
+                let library = roots.get(root).copied().unwrap_or_default();
+                let relative = path.strip_prefix(root).unwrap_or(std::path::Path::new("[external]"));
+                log::info!("scan_detail scan={scan_id} library={library} {event} path={}", relative.display());
+            },
+        );
+        scan_log::stage(scan_id, "traversal", started);
+        let covers = std::time::Instant::now();
         log::info!("scan_candidates scan={scan_id} count={} cancelled={}",
             result.games.len(), cancel.load(Ordering::Relaxed));
         for game in &mut result.games {
@@ -139,10 +150,11 @@ async fn run_scan(
                 result.warnings.push(e);
             }
         }
-        result
+        scan_log::stage(scan_id, "covers", covers);
+        (result, stats)
     })
     .await;
-    let mut fresh = result.map_err(|e| Message::detail("error.scan", e))?;
+    let (mut fresh, stats) = result.map_err(|e| Message::detail("error.scan", e))?;
     {
         let current = state
             .catalog
@@ -163,44 +175,40 @@ async fn run_scan(
             }
         }
     }
-    let mut settings = state
-        .settings
-        .lock()
-        .map_err(|_| Message::new("error.config_state"))?;
-    let mut current = state
-        .catalog
-        .lock()
-        .map_err(|_| Message::new("error.catalog_state"))?;
-    let mut next = settings.clone();
-    let mut outcomes = full.then(|| {
-        fresh
-            .games
-            .iter()
-            .map(|game| (game.id.clone(), "removed_during_scan"))
-            .collect::<std::collections::BTreeMap<_, _>>()
-    });
-    state.scan.retain_current(&mut fresh.games);
-    state.scan.retain_current(&mut current.games);
-    let retained = current.clone();
-    galgear_core::game_setup::mark_new(&mut next, &fresh.games, &known);
-    let catalog = catalog::merge_with_diagnostics(fresh, &retained, &next, |game, status| {
-        if let Some(entry) = outcomes.as_mut().and_then(|items| items.get_mut(&game.id)) {
-            *entry = status;
+    let (catalog, audit, merge_ms, saving) = {
+        let mut settings = state
+            .settings
+            .lock()
+            .map_err(|_| Message::new("error.config_state"))?;
+        let mut current = state
+            .catalog
+            .lock()
+            .map_err(|_| Message::new("error.catalog_state"))?;
+        let mut next = settings.clone();
+        let merge_started = std::time::Instant::now();
+        let mut audit = scan_log::Audit::new(&fresh, &current, &settings);
+        state.scan.retain_current(&mut fresh.games);
+        state.scan.retain_current(&mut current.games);
+        let retained = current.clone();
+        galgear_core::game_setup::mark_new(&mut next, &fresh.games, &known);
+        let catalog = catalog::merge_with_diagnostics(fresh, &retained, &next, |game, status| {
+            audit.record(game, status, &next);
+        });
+        let merge_ms = merge_started.elapsed().as_millis();
+        let saving = std::time::Instant::now();
+        if next != *settings {
+            state.store.save(&next)?;
+            *settings = next;
         }
-    });
-    if next != *settings {
-        state.store.save(&next)?;
-        *settings = next;
-    }
-    catalog::save(&state.store.path.with_file_name("catalog.json"), &catalog)?;
-    *current = catalog.clone();
-    drop(current);
-    drop(settings);
-    // 仅在两份数据都已保存后报告结果，逐条日志不占用配置和目录锁。
-    if let Some(outcomes) = outcomes {
-        for (id, status) in outcomes {
-            log::info!("scan_result scan={scan_id} id={id} status={status}");
-        }
+        catalog::save(&state.store.path.with_file_name("catalog.json"), &catalog)?;
+        *current = catalog.clone();
+        (catalog, audit, merge_ms, saving)
+    };
+    log::info!("scan_stage scan={scan_id} stage=merge elapsed_ms={merge_ms}");
+    scan_log::stage(scan_id, "save", saving);
+    // 只报告已提交的结果，旧目录的磁盘检查和日志写入都在释放锁后执行。
+    if let Err(e) = tauri::async_runtime::spawn_blocking(move || audit.finish(scan_id, stats)).await {
+        log::warn!("scan_log_failed scan={scan_id} error={e}");
     }
     Ok(catalog)
 }
@@ -282,7 +290,7 @@ pub(crate) async fn scan_library(
     state: State<'_, AppState>,
     app: tauri::AppHandle,
     full: Option<bool>,
-) -> Result<ScanResult, Message> {
+) -> Result<ScanResponse, Message> {
     refresh(&state, &app, full.unwrap_or(false)).await
 }
 

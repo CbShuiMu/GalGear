@@ -458,19 +458,21 @@ fn page_content(html: &mut String, app: &App) {
             "games.title"
         },
     );
+    let games = matching(&app.catalog, &app.settings, &app.library, &app.page);
     let _ = write!(
         html,
-        r#"<section class="collection library-page" data-card-size="{}" data-display-mode="{}" aria-label="{}">"#,
+        r#"<section class="collection library-page" data-card-size="{}" data-display-mode="{}" aria-label="{}" data-matched="{}" data-filtered="{}">"#,
         super::size::current(&app.settings.library_card_size),
         super::display::current(&app.settings.library_display_mode),
-        esc(title)
+        esc(title),
+        games.len(),
+        !app.library.search.is_empty() || app.library.has_filters()
     );
     if app.page == "collections"
         && let Some(folder) = folder
     {
         breadcrumbs(html, app, &folder.id);
     }
-    let games = matching(&app.catalog, &app.settings, &app.library, &app.page);
     if app.page == "collections" {
         collection_toolbar(html, app);
         folder_cards(html, app);

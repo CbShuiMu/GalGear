@@ -7,9 +7,10 @@ const moduleBytes = readFileSync(new URL('../dist/pkg/galgear_ui_bg.wasm', impor
 let instance = 0;
 
 async function emptyHome() {
-  const requests = [];
+  const requests = [], traces = [];
   let html = '';
   globalThis.GalGearBridge = {
+    scan_event(detail) { traces.push(detail); },
     request(id, command, payload) { requests.push({id, command, payload: JSON.parse(payload)}); },
     render(value) { html = value; },
     schedule_toast_expiry() {},
@@ -44,7 +45,7 @@ async function emptyHome() {
   assert.match(html, /class="home-empty"/);
   assert.doesNotMatch(html, /class="setup-overlay"/);
   return {
-    ui, settings, reply, finishScan, requests,
+    ui, settings, reply, finishScan, requests, traces,
     get html() { return html; },
     addFolder() {
       ui.dispatch('choose-folder', '');
@@ -741,6 +742,31 @@ test('disconnecting a drive disables an already open configuration editor', asyn
   app.finishScan([{...game('game'), available: false}]);
   assert.match(app.html, /class="configuration-fields" disabled/);
   assert.match(app.html, /data-action="detail-save"[^>]*disabled/);
+});
+
+test('scan diagnostics cover pending rows, matching and deferral without search data', async () => {
+  const app = await emptyHome();
+  app.addFolder();
+  const id = 'a'.repeat(64);
+  app.finishScan([{...game(id), title: 'private-title'}]);
+  assert.ok(app.traces.some(line => line.includes('setup_state open=true rows=1')));
+  assert.ok(app.traces.includes('setup_items status=pending ids=' + id));
+  app.ui.dispatch('setup-auto', '');
+  app.reply('search_metadata', []);
+  assert.ok(app.traces.some(line => line.includes('decision=no_match')));
+  app.ui.dispatch('setup-defer-all', '');
+  assert.ok(app.traces.includes('setup_items status=deferred ids=' + id));
+  assert.doesNotMatch(app.traces.join(' '), /private-title|Fixture/);
+});
+
+test('a library root cannot open the block confirmation', async () => {
+  const app = await emptyHome();
+  app.addFolder();
+  app.finishScan([{...game(), folder: 'f:\\fixture\\', executable: 'F:/Fixture/game.exe'}]);
+  assert.match(app.html, /data-setup-game="new"/);
+  assert.doesNotMatch(app.html, /data-action="setup-block-folder"/);
+  app.ui.dispatch('setup-block-folder', 'new');
+  assert.doesNotMatch(app.html, /role="alertdialog"/);
 });
 
 test('block a scan folder and restore it from its library', async () => {

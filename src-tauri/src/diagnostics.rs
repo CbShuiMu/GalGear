@@ -251,6 +251,7 @@ pub(crate) fn trace_commands(
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum FrontendKind {
+    ScanUi,
     CommandOk,
     CommandError,
     JavascriptError,
@@ -263,6 +264,8 @@ pub(crate) enum FrontendKind {
 #[derive(Deserialize)]
 pub(crate) struct FrontendEvent {
     kind: FrontendKind,
+    #[serde(default)]
+    scan: usize,
     #[serde(default)]
     request: String,
     #[serde(default)]
@@ -319,6 +322,9 @@ enum ViewPhase {
 #[tauri::command]
 pub(crate) fn record_diagnostic(webview: tauri::Webview, event: FrontendEvent) {
     match event.kind {
+        FrontendKind::ScanUi => {
+            log::info!(target: "galgear::frontend", "scan_ui scan={} {}", event.scan, event.detail);
+        }
         FrontendKind::CommandOk => {
             log::info!(target: "galgear::command", "command_ok request={} command={} elapsed_ms={}", event.request, event.command, event.elapsed_ms)
         }

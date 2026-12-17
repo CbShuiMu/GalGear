@@ -30,9 +30,20 @@ pub(crate) async fn change_blocked_folders(
     change: Change,
     app: tauri::AppHandle,
 ) -> Result<RemovedLibrary, Message> {
+    let action = match &change {
+        Change::Block { .. } => "block",
+        Change::Restore { path: None, .. } => "restore_all",
+        Change::Restore { .. } => "restore",
+    };
     tauri::async_runtime::spawn_blocking(move || apply(&app.state::<AppState>(), change))
         .await
         .map_err(|e| Message::detail("error.operation", e))?
+        .inspect_err(|error| {
+            log::warn!(
+                "scan_detail folder_action={action} failed code={}",
+                error.key
+            )
+        })
 }
 
 fn apply(state: &AppState, change: Change) -> Result<RemovedLibrary, Message> {
@@ -50,7 +61,8 @@ fn apply(state: &AppState, change: Change) -> Result<RemovedLibrary, Message> {
         .lock()
         .map_err(|_| Message::new("error.catalog_state"))?;
     let mut next = settings.clone();
-    match change {
+    let previous_count = settings.blocked_scan_folders.len();
+    let (action, target) = match change {
         Change::Block { id } => {
             let game = list
                 .games
@@ -58,9 +70,17 @@ fn apply(state: &AppState, change: Change) -> Result<RemovedLibrary, Message> {
                 .find(|g| g.id == id)
                 .ok_or_else(|| Message::new("error.game_missing"))?;
             blocked::block(&mut next, game)?;
+            ("block", game.folder.clone())
         }
-        Change::Restore { root, path } => blocked::restore(&mut next, &root, path.as_deref())?,
-    }
+        Change::Restore { root, path } => {
+            blocked::restore(&mut next, &root, path.as_deref())?;
+            if let Some(path) = path {
+                ("restore", path)
+            } else {
+                ("restore_all", root)
+            }
+        }
+    };
     state.store.save(&next)?;
     *settings = next;
     let before = list.games.len();
@@ -71,11 +91,20 @@ fn apply(state: &AppState, change: Change) -> Result<RemovedLibrary, Message> {
     } else {
         None
     };
-    Ok(RemovedLibrary {
+    let saved = RemovedLibrary {
         settings: settings.clone(),
         catalog: list.clone(),
         warning,
-    })
+    };
+    drop(list);
+    drop(settings);
+    log::info!(
+        "scan_detail folder_action={action} before={previous_count} after={} catalog_removed={} cache_warning={} path={target}",
+        saved.settings.blocked_scan_folders.len(),
+        before - saved.catalog.games.len(),
+        saved.warning.is_some()
+    );
+    Ok(saved)
 }
 
 #[cfg(test)]

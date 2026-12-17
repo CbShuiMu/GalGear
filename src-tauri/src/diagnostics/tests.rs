@@ -76,6 +76,10 @@ fn credentials_urls_and_personal_paths_are_redacted() {
             .clean(r"scan_detail scan=2 library=1 selected path=游戏（解压码abc 123）\game.exe"),
         r"scan_detail scan=2 library=1 selected path=游戏（[credential]\game.exe"
     );
+    for event in ["root_path", "catalog_folder", "folder_action=restore"] {
+        let line = redactor.clean(&format!(r"scan_detail {event} path=C:\Users\Alice\Game 密码abc"));
+        assert!(!line.contains("Alice") && !line.contains("abc"));
+    }
     let long = redactor.clean(&"中".repeat(40_000));
     assert!(long.ends_with(" [truncated]"));
     assert_eq!(
