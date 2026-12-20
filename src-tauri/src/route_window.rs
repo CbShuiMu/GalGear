@@ -1,6 +1,7 @@
 //! 独立路线图窗口仅加载打包页面，游戏目录中的内容始终作为数据传递。
 use crate::state::{AppState, find_game, snapshot};
 use galgear_core::ai_summary::{route_location, route_view};
+use galgear_core::data_sources::kungal;
 use galgear_i18n::{Language, Message, tr};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -16,6 +17,48 @@ fn open_error(error: impl std::fmt::Display) -> Message {
 }
 
 #[tauri::command]
+pub(crate) async fn lookup_walkthrough(
+    id: String,
+    state: State<'_, AppState>,
+) -> Result<Option<kungal::Walkthrough>, Message> {
+    let Some(meta) = find_game(&state, &id)?.metadata else {
+        return Ok(None);
+    };
+    tauri::async_runtime::spawn_blocking(move || kungal::lookup(&meta))
+        .await
+        .map_err(open_error)?
+}
+
+#[tauri::command]
+pub(crate) async fn open_walkthrough(
+    id: String,
+    key: kungal::Walkthrough,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), Message> {
+    let game = find_game(&state, &id)?;
+    let lang = snapshot(&state)?.language;
+    let title = format!("{} · {}", game.title, tr(lang, "route.kun"));
+    let window_id = format!("kun:{id}:{}:{}", key.id, lang.code());
+    let label = window_label(&window_id);
+    if let Some(window) = app.get_webview_window(&label) {
+        return focus(window);
+    }
+    let document = tauri::async_runtime::spawn_blocking(move || {
+        route_view::walkthrough(kungal::fetch(key)?, &game.title, lang)
+    })
+    .await
+    .map_err(open_error)??;
+    build_window(&app, &window_id, &title, lang, document).map(|_| ())
+}
+
+fn focus(window: WebviewWindow) -> Result<(), Message> {
+    window.unminimize().map_err(open_error)?;
+    window.show().map_err(open_error)?;
+    window.set_focus().map_err(open_error)
+}
+
+#[tauri::command]
 pub(crate) async fn open_ai_route_map(
     id: String,
     app: AppHandle,
@@ -23,9 +66,7 @@ pub(crate) async fn open_ai_route_map(
 ) -> Result<(), Message> {
     let label = window_label(&id);
     if let Some(window) = app.get_webview_window(&label) {
-        window.unminimize().map_err(open_error)?;
-        window.show().map_err(open_error)?;
-        return window.set_focus().map_err(open_error);
+        return focus(window);
     }
     let guard = state.summaries.begin(&id)?;
     let game = find_game(&state, &id)?;

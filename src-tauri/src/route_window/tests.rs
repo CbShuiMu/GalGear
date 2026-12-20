@@ -42,8 +42,18 @@ fn native_route_view_preserves_controls_and_exports() {
     let state = AppState::load(temp.path().to_owned()).unwrap();
     let mut game_id = "test".to_owned();
     let game_exe = std::env::var_os("GALGEAR_TEST_ROUTE_EXE");
-    let fixture = game_exe.is_none();
-    let document = if let Some(exe) = game_exe {
+    let kun = std::env::var_os("GALGEAR_TEST_KUNGAL").is_some();
+    let fixture = game_exe.is_none() && !kun;
+    let document = if kun {
+        use galgear_core::{data_sources::kungal, providers::Metadata};
+        let meta = Metadata {
+            url: "https://developer.nextmoe.dev/explore/work/15?nsfw=1".into(),
+            ..Default::default()
+        };
+        let key = kungal::lookup(&meta).unwrap().unwrap();
+        route_view::walkthrough(kungal::fetch(key).unwrap(), "千恋＊万花", Language::Chinese)
+            .unwrap()
+    } else if let Some(exe) = game_exe {
         let mut game = catalog::manual_game(Path::new(&exe), "Route test".into()).unwrap();
         // 扫描导入与手动添加使用不同的游戏 ID，以这份测试缓存的所有者为准。
         let cache = Path::new(&game.folder).join(".galgear-ai-summary/zh-CN/skill-analysis.json");
@@ -188,7 +198,17 @@ fn native_route_view_preserves_controls_and_exports() {
             if exports.len() == 2 {
                 let (_, data) = exports.iter().find(|(kind, _)| kind == "json").unwrap();
                 let data: Value = serde_json::from_str(data).unwrap();
-                assert_eq!(data["nodes"].as_array().unwrap().len(), expected);
+                if kun {
+                    assert_eq!(data["work_id"], "15");
+                    assert!(
+                        !data["chart"]["chart_segments"]
+                            .as_array()
+                            .unwrap()
+                            .is_empty()
+                    );
+                } else {
+                    assert_eq!(data["nodes"].as_array().unwrap().len(), expected);
+                }
                 assert!(
                     exports
                         .iter()

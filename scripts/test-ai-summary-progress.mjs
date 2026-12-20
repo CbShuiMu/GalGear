@@ -7,8 +7,8 @@ const module = readFileSync(new URL('../dist/pkg/galgear_ui_bg.wasm', import.met
 const tick = () => new Promise(resolve => setImmediate(resolve));
 let instance = 0;
 
-async function fixture() {
-  const game = {id:'fixture',title:'A <script> & very long story title',folder:'F:/Fixture',engine:'unknown',modified:0};
+async function fixture(metadata) {
+  const game = {id:'fixture',metadata,title:'A <script> & very long story title',folder:'F:/Fixture',engine:'unknown',modified:0};
   const settings = {card_size:200,sort_by:'title',library_folders:['F:/Fixture'],game_edits:{fixture:{setup_confirmed:true,ai_summary:false}}};
   const catalog = {games:[game],warnings:[]}, pending = [], timers = [];
   let html = '';
@@ -18,7 +18,7 @@ async function fixture() {
     schedule_toast_expiry(token) { timers.push(token); }, schedule_download_notice_expiry() {},
     request(id, command, payload) {
       const args = JSON.parse(payload);
-      if (['set_ai_summary','summarize_game','prepare_ai_route_map','open_ai_route_map','extract_game_media'].includes(command)) {
+      if (['set_ai_summary','summarize_game','prepare_ai_route_map','open_ai_route_map','lookup_walkthrough','open_walkthrough','extract_game_media'].includes(command)) {
         if (['set_ai_summary','summarize_game','extract_game_media'].includes(command)) assert.equal(args.requestId,id);
         pending.push({id,command,args});
         return;
@@ -58,6 +58,25 @@ async function fixture() {
     },
   };
 }
+
+test('KunGal is available independently and coexists with the local route', async () => {
+  const app = await fixture({url:'https://developer.nextmoe.dev/explore/work/15',title:'千恋＊万花'});
+  const lookup = app.pending.at(-1);
+  assert.equal(lookup.command, 'lookup_walkthrough');
+  assert.doesNotMatch(app.html, /walkthrough-open/);
+  const key = {work:15,id:2804};
+  app.complete(lookup.id,true,key);
+  assert.match(app.html, /walkthrough-open/);
+  assert.doesNotMatch(app.html, /route-map-open/);
+  app.ui.dispatch('walkthrough-open','fixture');
+  const open = app.pending.at(-1);
+  assert.equal(open.command,'open_walkthrough');
+  assert.deepEqual(open.args,{id:'fixture',key});
+  app.complete(open.id,true,null);
+  await app.ready();
+  assert.match(app.html, /route-map-open/);
+  assert.match(app.html, /walkthrough-open/);
+});
 
 test('Extract resources follows Edit with or without AI preparation', async () => {
   const app = await fixture();

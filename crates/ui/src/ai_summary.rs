@@ -40,8 +40,52 @@ pub(crate) struct State {
     open: Option<String>,
     result: Option<ResultData>,
     error: Option<Message>,
+    walkthrough: Option<MatchedWalkthrough>,
     completed_setup: BTreeMap<String, (u32, bool)>,
     progress: BTreeMap<String, progress::Notice>,
+}
+
+struct MatchedWalkthrough {
+    game: String,
+    url: String,
+    title: String,
+    key: Walkthrough,
+}
+
+#[derive(Clone, Copy, Deserialize, serde::Serialize)]
+pub(crate) struct Walkthrough {
+    work: u64,
+    id: u64,
+}
+
+pub(crate) fn lookup_walkthrough(app: &mut App, game: &Game) {
+    app.summary.walkthrough = None;
+    let Some(meta) = &game.metadata else { return };
+    if app.requests.values().any(|p| {
+        matches!(p, Pending::WalkthroughLookup(id, url, title)
+            if id == &game.id && url == &meta.url && title == &meta.title)
+    }) {
+        return;
+    }
+    issue_request(
+        app,
+        Pending::WalkthroughLookup(game.id.clone(), meta.url.clone(), meta.title.clone()),
+        "lookup_walkthrough",
+        json!({"id":game.id}),
+    );
+}
+
+pub(crate) fn walkthrough(app: &App, game: &Game) -> Option<Walkthrough> {
+    let found = app.summary.walkthrough.as_ref()?;
+    let meta = game.metadata.as_ref()?;
+    (found.game == game.id && found.url == meta.url && found.title == meta.title)
+        .then_some(found.key)
+}
+
+pub(crate) fn opening_walkthrough(app: &App, id: &str) -> bool {
+    app.requests
+        .values()
+        .any(|p| matches!(p, Pending::WalkthroughOpen(game) if game == id))
 }
 
 fn setup_completed(app: &mut App, game: &str, enabled: bool) {
@@ -104,6 +148,26 @@ pub(crate) fn status_key(app: &App, id: &str) -> &'static str {
 }
 pub(crate) fn dispatch(app: &mut App, action: &str, _value: &str) -> bool {
     match action {
+        "walkthrough-open" => {
+            let Some(id) = app.detail.selected.as_deref() else {
+                return true;
+            };
+            if !opening_walkthrough(app, id)
+                && let Some(key) = app
+                    .catalog
+                    .games
+                    .iter()
+                    .find(|g| g.id == id)
+                    .and_then(|g| walkthrough(app, g))
+            {
+                issue_request(
+                    app,
+                    Pending::WalkthroughOpen(id.into()),
+                    "open_walkthrough",
+                    json!({"id":id,"key":key}),
+                );
+            }
+        }
         "toggle-ai-summary" | "summary-reprepare" | "summary-run" | "route-map-open" => {
             let Some(id) = app.detail.selected.clone() else {
                 return true;
@@ -166,6 +230,33 @@ pub(crate) fn resolve(
     payload: &str,
 ) -> bool {
     match kind {
+        Pending::WalkthroughLookup(id, url, title) => {
+            // 后台探测失败不打断本地操作，重新进入详情时再查。
+            if success
+                && app.detail.selected.as_ref() == Some(id)
+                && let Ok(key) = serde_json::from_str::<Walkthrough>(payload)
+                && key.id > 0
+                && key.work > 0
+                && app.catalog.games.iter().any(|g| {
+                    &g.id == id
+                        && g.metadata
+                            .as_ref()
+                            .is_some_and(|m| &m.url == url && &m.title == title)
+                })
+            {
+                app.summary.walkthrough = Some(MatchedWalkthrough {
+                    game: id.clone(),
+                    url: url.clone(),
+                    title: title.clone(),
+                    key,
+                });
+            }
+        }
+        Pending::WalkthroughOpen(_) => {
+            if !success {
+                show_toast(app, Message::from_error(payload), true);
+            }
+        }
         Pending::SummarySetup(game, enabled) => {
             if success {
                 match serde_json::from_str::<Settings>(payload) {
@@ -378,6 +469,42 @@ mod tests {
         let route_map = html.find("data-action=\"route-map-open\"").unwrap();
         let edit = html.find("data-action=\"detail-edit\"").unwrap();
         assert!(recap < route_map && route_map < edit);
+    }
+
+    #[test]
+    fn independent_walkthrough_ignores_late_results_and_duplicate_clicks() {
+        let mut app = App::default();
+        let mut game = selected_game(&mut app, false);
+        app.ai_available = false;
+        game.metadata = Some(crate::models::Metadata {
+            title: "Title".into(),
+            ..Default::default()
+        });
+        app.catalog.games.push(game.clone());
+        take_requests();
+        lookup_walkthrough(&mut app, &game);
+        lookup_walkthrough(&mut app, &game);
+        let requests = take_requests();
+        assert_eq!(requests.len(), 1);
+        assert!(!app.busy());
+        let kind = app.requests.complete(requests[0].0).unwrap();
+        let payload = r#"{"id":2804,"work":15}"#;
+        app.detail.selected = Some("other".into());
+        resolve(&mut app, &kind, 1, true, payload);
+        assert!(walkthrough(&app, &game).is_none());
+        app.detail.selected = Some(game.id.clone());
+        resolve(&mut app, &kind, 2, true, "null");
+        assert!(walkthrough(&app, &game).is_none());
+        resolve(&mut app, &kind, 3, true, payload);
+        let mut html = String::new();
+        crate::detail::render(&mut html, &app, &game);
+        assert!(html.contains("walkthrough-open"));
+        assert!(!html.contains("route-map-open"));
+        dispatch(&mut app, "walkthrough-open", "");
+        dispatch(&mut app, "walkthrough-open", "");
+        let requests = take_requests();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].1, "open_walkthrough");
     }
 
     #[test]

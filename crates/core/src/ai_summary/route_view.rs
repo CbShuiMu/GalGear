@@ -6,6 +6,17 @@ use serde::Serialize;
 use serde_json::Value;
 use std::path::Path;
 
+mod kungal;
+
+/// 将 KunGal 攻略转换为窗口数据，保留原始攻略 JSON 供导出。
+pub fn walkthrough(
+    source: Value,
+    title: &str,
+    language: galgear_i18n::Language,
+) -> Result<Document, Message> {
+    kungal::convert(source, title, language).ok_or_else(|| Message::new("route.kun_invalid"))
+}
+
 /// 已校验的交互图数据，或旧解析器生成的静态 SVG。
 #[derive(Serialize)]
 #[serde(rename_all = "snake_case")]

@@ -171,6 +171,7 @@ pub(crate) fn dispatch(app: &mut App, action: &str, value: &str) -> bool {
             app.detail.confirmation = None;
             app.detail.restore_preview = None;
             if let Some(game) = app.catalog.games.iter().find(|g| g.id == value).cloned() {
+                crate::ai_summary::lookup_walkthrough(app, &game);
                 let mut edit = app
                     .settings
                     .game_edits

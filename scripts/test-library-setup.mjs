@@ -677,6 +677,23 @@ test('adding a folder again reopens games deferred on the empty home', async () 
   assert.match(app.html, /data-setup-game="new"/);
 });
 
+test('refresh after deferral shows only remaining and newly detected games', async () => {
+  const app = await emptyHome();
+  app.addFolder();
+  app.finishScan([game('deleted'), game('kept')]);
+  assert.match(app.html, /data-setup-game="deleted"/);
+  app.ui.dispatch('setup-defer-all', '');
+  app.ui.dispatch('refresh', '');
+  app.finishScan([game('kept'), game('added')]);
+  assert.doesNotMatch(app.html, /data-setup-game="deleted"/);
+  assert.match(app.html, /data-setup-game="kept"/);
+  assert.match(app.html, /data-setup-game="added"/);
+  app.ui.dispatch('setup-defer-all', '');
+  app.ui.dispatch('refresh', '');
+  app.finishScan([]);
+  assert.doesNotMatch(app.html, /class="setup-overlay"/);
+});
+
 test('cancelling the folder chooser keeps deferred games deferred', async () => {
   const app = await emptyHome();
   app.addFolder();

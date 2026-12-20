@@ -10,6 +10,8 @@ pub(crate) enum Pending {
     Summary(String),
     RouteMapPrepare(String),
     RouteMap(String),
+    WalkthroughLookup(String, String, String),
+    WalkthroughOpen(String),
     MediaExtract(String, crate::media_extract::Kind),
     SetupSearch(String),
     SetupExecutable(String),
@@ -110,6 +112,8 @@ impl Pending {
                 | Pending::Summary(_)
                 | Pending::RouteMapPrepare(_)
                 | Pending::RouteMap(_)
+                | Pending::WalkthroughLookup(..)
+                | Pending::WalkthroughOpen(_)
                 | Pending::MediaExtract(..)
                 | Pending::Scan
                 | Pending::BackgroundScan

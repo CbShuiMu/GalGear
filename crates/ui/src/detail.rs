@@ -229,6 +229,21 @@ pub(crate) fn render(html: &mut String, app: &App, game: &Game) {
                 || crate::ai_summary::busy(app, &game.id),
         ));
     }
+    if crate::ai_summary::walkthrough(app, game).is_some() {
+        let opening = crate::ai_summary::opening_walkthrough(app, &game.id);
+        html.push_str(&button(
+            "walkthrough-open",
+            &game.id,
+            t(app, if opening { "download.downloading" } else { "route.kun" }),
+            "graph_1",
+            if edit.ai_summary || opening {
+                "secondary ai-route-map-button"
+            } else {
+                "secondary icon-only ai-route-map-button"
+            },
+            app.busy() || opening,
+        ));
+    }
     html.push_str(&button(
         if app.detail.editing && !app.detail.editing_configuration {
             "detail-save"

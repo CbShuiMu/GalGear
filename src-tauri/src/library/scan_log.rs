@@ -64,7 +64,7 @@ impl Audit {
         if status == "superseded_root" {
             return;
         }
-        entry.available = Some(game.available);
+        entry.available = Some(status != "missing_pending_folder" && game.available);
         entry.configured_exe = settings
             .game_edits
             .get(&game.id)
@@ -194,7 +194,13 @@ mod tests {
     use galgear_core::{catalog, config::display_path, game_setup, scanner};
 
     #[test]
-    fn deleted_pending_game_is_retained_but_not_counted_as_detected() {
+    fn deleted_pending_game_is_dropped_but_confirmed_game_is_retained() {
+        for confirmed in [false, true] {
+            check_deleted_game(confirmed);
+        }
+    }
+
+    fn check_deleted_game(confirmed: bool) {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path().join("Game");
         std::fs::create_dir(&dir).unwrap();
@@ -205,6 +211,11 @@ mod tests {
         };
         let old = scanner::scan(&settings);
         game_setup::mark_new(&mut settings, &old.games, &Default::default());
+        if confirmed {
+            let edit = settings.game_edits.get_mut(&old.games[0].id).unwrap();
+            edit.setup_confirmed = true;
+            edit.setup_pending = false;
+        }
         std::fs::remove_file(dir.join("game.exe")).unwrap();
         std::fs::remove_dir(&dir).unwrap();
         let fresh = scanner::scan(&settings);
@@ -212,19 +223,29 @@ mod tests {
         let merged = catalog::merge_with_diagnostics(fresh, &old, &settings, |game, status| {
             audit.record(game, status, &settings)
         });
-        assert_eq!(merged.games.len(), 1);
+        assert_eq!(merged.games.len(), usize::from(confirmed));
         let mut lines = Vec::new();
         audit.report(7, ScanStats::default(), |message| {
             lines.push(message.to_string())
         });
         let text = lines.join(" ");
-        for expected in [
-            "status=pending source=cache",
-            "reason=missing_from_scan",
-            "previous_available=true available=false directory=missing",
-            "detected=0 new=0 existing=0 retained=1 unavailable=1 missing=1",
-            "pending=1 confirmed=0 catalog=1",
-        ] {
+        assert!(text.contains("previous_available=true available=false directory=missing"));
+        let expected = if confirmed {
+            [
+                "status=confirmed source=cache",
+                "reason=missing_from_scan",
+                "detected=0 new=0 existing=0 retained=1 unavailable=1 missing=1",
+                "pending=0 confirmed=1 catalog=1",
+            ]
+        } else {
+            [
+                "status=missing_pending_folder source=cache",
+                "previous_status=pending",
+                "detected=0 new=0 existing=0 retained=0 unavailable=0 missing=0",
+                "pending=0 confirmed=0 catalog=0",
+            ]
+        };
+        for expected in expected {
             assert!(text.contains(expected), "{expected}: {text}");
         }
     }

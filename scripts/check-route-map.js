@@ -52,7 +52,12 @@
     assert(document.activeElement.dataset.node===ref.dataset.jump,'Reference did not focus its canonical target');
     assert(!document.activeElement.closest('.node').hidden,'Reference target remains collapsed');
   }
-  assert(!document.querySelector('.node.save'), 'A save slot was rendered as a story node');
+  if (data.walkthrough) {
+    assert(!document.querySelector('[data-action="locate"]'), 'Online guides cannot locate local progress');
+    assert(document.querySelectorAll('.node.save:not(.reference)').length === data.walkthrough.chart.save_points.length, 'Missing shared save points');
+  } else {
+    assert(!document.querySelector('.node.save'), 'A save slot was rendered as a story node');
+  }
   const picker = document.querySelector('.route-picker');
   if (picker) {
     for (const route of data.focus_routes) {

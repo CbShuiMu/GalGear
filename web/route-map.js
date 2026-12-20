@@ -5,6 +5,7 @@
   if (!source) return;
   const data = JSON.parse(source.textContent);
   const t = data.ui;
+  if (data.walkthrough) document.body.classList.add('walkthrough');
   const board = document.getElementById('board'), world = document.getElementById('world');
   const layer = document.getElementById('nodes'), svg = document.getElementById('wires');
   const links = document.getElementById('links'), detail = document.getElementById('detail');
@@ -242,7 +243,7 @@
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
-  const actions={expand(){entries.forEach((_,id)=>open.add(id));layout();fit();},collapse(){initial();layout();fit();},in(){zoom(1.2);},out(){zoom(1/1.2);},fit,theme(){document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark';},json(){const {ui,...route}=data;download('route-map-data.json',JSON.stringify(route,null,2),'application/json');},draft(){download('route-guide.txt',[data.title,t.draftNote,...data.nodes.flatMap(n=>[`\n[${n.id}] ${n.title}`, ...data.edges.filter(e=>e.from===n.id).map(e=>`${[edgeText(e), `→ [${e.to}]`].filter(Boolean).join(' ')}${e.inferred?' ('+t.inferred+')':''}`)]),...data.validation,...data.uncertainties].join('\n'),'text/plain');}};
+  const actions={expand(){entries.forEach((_,id)=>open.add(id));layout();fit();},collapse(){initial();layout();fit();},in(){zoom(1.2);},out(){zoom(1/1.2);},fit,theme(){document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark';},json(){const {ui,...route}=data;download('route-map-data.json',JSON.stringify(route.walkthrough || route,null,2),'application/json');},draft(){download('route-guide.txt',[data.title,t.draftNote,...data.nodes.flatMap(n=>[`\n[${n.id}] ${n.title}`, ...data.edges.filter(e=>e.from===n.id).map(e=>`${[edgeText(e), `→ [${e.to}]`].filter(Boolean).join(' ')}${e.inferred?' ('+t.inferred+')':''}`)]),...data.validation,...data.uncertainties].join('\n'),'text/plain');}};
   const toolbar=document.getElementById('toolbar');for(const key of Object.keys(actions)){const b=el('button','',t[key]);b.type='button';b.dataset.action=key;b.addEventListener('click',actions[key]);toolbar.append(b);}const scale=el('span','');toolbar.append(scale);
   function selectRoute(route) {
     activeRoute = route;

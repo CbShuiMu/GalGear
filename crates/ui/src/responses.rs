@@ -152,6 +152,8 @@ pub fn resolve(id: u32, success: bool, payload: &str) {
                     | Pending::Summary(_)
                     | Pending::RouteMapPrepare(_)
                     | Pending::RouteMap(_)
+                    | Pending::WalkthroughLookup(..)
+                    | Pending::WalkthroughOpen(_)
                     | Pending::MediaExtract(..)
                     | Pending::SetupSearch(_)
                     | Pending::LocalPatchList(_)
@@ -542,6 +544,11 @@ pub fn resolve(id: u32, success: bool, payload: &str) {
                         if let Some(entry) = app.catalog.games.iter_mut().find(|g| g.id == game.id)
                         {
                             playtime::replace_game(entry, game.clone());
+                        }
+                        if matches!(kind, Pending::SelectMetadata | Pending::MetadataField(_))
+                            && app.detail.selected.as_ref() == Some(&game.id)
+                        {
+                            crate::ai_summary::lookup_walkthrough(&mut app, &game);
                         }
                         if let Pending::MetadataField(field) = &kind {
                             let empty = Metadata::default();

@@ -20,6 +20,7 @@ use std::{
 
 pub mod moyu;
 mod erogamescape;
+pub mod kungal;
 mod nextmoe;
 pub mod oauth;
 

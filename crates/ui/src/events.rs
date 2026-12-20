@@ -630,6 +630,9 @@ pub fn game_enriched(payload: &str) {
                     .or_default()
                     .metadata
                     .clone_from(&game.metadata);
+                if app.detail.selected.as_ref() == Some(&game.id) {
+                    crate::ai_summary::lookup_walkthrough(&mut app, &game);
+                }
                 if let Some(entry) = app.catalog.games.iter_mut().find(|g| g.id == game.id) {
                     playtime::replace_game(entry, game);
                 }

@@ -3684,6 +3684,51 @@
     "ja-JP": "AI解析",
     "en-US": "AI analysis"
   },
+  "route.kun": {
+    "zh-CN": "KunGal 攻略图",
+    "ja-JP": "KunGal 攻略チャート",
+    "en-US": "KunGal walkthrough"
+  },
+  "route.kun_invalid": {
+    "zh-CN": "KunGal 攻略数据无效或已变更。",
+    "ja-JP": "KunGal の攻略データが無効または変更されています。",
+    "en-US": "Invalid or changed KunGal walkthrough."
+  },
+  "route.collect": {
+    "zh-CN": "回收完成",
+    "ja-JP": "回収完了",
+    "en-US": "Collection complete"
+  },
+  "route.stop": {
+    "zh-CN": "本段结束",
+    "ja-JP": "区間終了",
+    "en-US": "End of segment"
+  },
+  "route.requires": {
+    "zh-CN": "前置结局",
+    "ja-JP": "必要なエンディング",
+    "en-US": "Required endings"
+  },
+  "route.alternatives": {
+    "zh-CN": "其他选项",
+    "ja-JP": "他の選択肢",
+    "en-US": "Other options"
+  },
+  "route.achievement": {
+    "zh-CN": "仅成就",
+    "ja-JP": "実績のみ",
+    "en-US": "Achievement only"
+  },
+  "route.kun_notes": {
+    "zh-CN": "攻略说明与来源",
+    "ja-JP": "攻略の説明と出典",
+    "en-US": "Notes and credits"
+  },
+  "route.kun_steps": {
+    "zh-CN": "攻略步骤（点击可定位）",
+    "ja-JP": "攻略手順（クリックで移動）",
+    "en-US": "Walkthrough steps (select to locate)"
+  },
   "route.title": {
     "zh-CN": "AI路线图",
     "ja-JP": "AIルートマップ",

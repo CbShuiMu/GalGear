@@ -334,22 +334,28 @@ pub fn merge_with_diagnostics(
         .chain(settings.manual_games.iter())
         .chain(settings.excluded_entries.values())
     {
-        if !manual_ids.contains(game.id.as_str())
-            && !settings.excluded_entries.contains_key(&game.id)
-            && populated_roots.contains(&crate::config::path_key(&game.folder))
+        if positions.contains_key(&game.id) {
+            continue;
+        }
+        let pinned = manual_ids.contains(game.id.as_str())
+            || settings.excluded_entries.contains_key(&game.id);
+        if !pinned
             && settings
                 .game_edits
                 .get(&game.id)
                 .is_some_and(|edit| edit.setup_pending && !edit.setup_confirmed)
         {
-            report(game, "superseded_root");
-            continue;
+            if populated_roots.contains(&crate::config::path_key(&game.folder)) {
+                report(game, "superseded_root");
+                continue;
+            }
+            // 扫描未命中也可能是过滤、权限或离线导致。仅在库仍可读且目录确实消失时撤下待确认项。
+            if directory_missing(game) && fs::read_dir(&game.library).is_ok() {
+                report(game, "missing_pending_folder");
+                continue;
+            }
         }
-        if !positions.contains_key(&game.id)
-            && (libraries.contains(&crate::config::path_key(&game.library))
-                || manual_ids.contains(game.id.as_str())
-                || settings.excluded_entries.contains_key(&game.id))
-        {
+        if pinned || libraries.contains(&crate::config::path_key(&game.library)) {
             positions.insert(game.id.clone(), fresh.games.len());
             fresh.games.push(game.clone());
         }
@@ -964,6 +970,65 @@ mod tests {
         apply_edits(&mut game, &settings);
         assert_eq!(game.tags, vec!["Local", "ADV", "恋爱"]);
     }
+    #[test]
+    fn refresh_drops_only_deleted_pending_folders_and_allows_rediscovery() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("Library");
+        let mut settings = Settings {
+            library_folders: vec![display_path(&root)],
+            ..Default::default()
+        };
+        let install = |name: &str| {
+            let dir = root.join(name);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("game.exe"), []).unwrap();
+        };
+        for name in ["Confirmed", "Deleted", "Kept", "ManualGame", "NoExe"] {
+            install(name);
+        }
+        let old = crate::scanner::scan(&settings);
+        crate::game_setup::mark_new(&mut settings, &old.games, &Default::default());
+        let find = |name: &str| old.games.iter().find(|g| g.title == name).unwrap();
+        let edit = settings.game_edits.get_mut(&find("Confirmed").id).unwrap();
+        edit.setup_pending = false;
+        edit.setup_confirmed = true;
+        settings.manual_games.push(find("ManualGame").clone());
+        for name in ["Confirmed", "Deleted", "ManualGame", "NoExe"] {
+            fs::remove_file(root.join(name).join("game.exe")).unwrap();
+            if name != "NoExe" {
+                fs::remove_dir(root.join(name)).unwrap();
+            }
+        }
+        let offline = temp.path().join("Offline");
+        fs::rename(&root, &offline).unwrap();
+        let scan = |incremental| {
+            if incremental {
+                crate::scanner::scan_incremental(&settings, &old, &Default::default(), &mut |_| {})
+            } else {
+                crate::scanner::scan(&settings)
+            }
+        };
+        assert_eq!(merge(scan(false), &old, &settings).games.len(), 5);
+        fs::rename(&offline, &root).unwrap();
+        install("Added");
+        for incremental in [false, true] {
+            let result = merge(scan(incremental), &old, &settings);
+            let names: Vec<_> = result.games.iter().map(|g| g.title.as_str()).collect();
+            assert_eq!(names, ["Added", "Confirmed", "Kept", "ManualGame", "NoExe"]);
+            let path = temp.path().join("catalog.json");
+            save(&path, &result).unwrap();
+            assert_eq!(load(&path).unwrap().games, result.games);
+        }
+        install("Deleted");
+        let restored = merge(scan(false), &old, &settings);
+        assert!(
+            restored
+                .games
+                .iter()
+                .any(|g| g.id == find("Deleted").id && g.available)
+        );
+    }
+
     #[test]
     fn edits_and_missing_entries_survive_scan_and_cache() {
         let temp = tempfile::tempdir().unwrap();

@@ -150,6 +150,22 @@ fn matching_work<'a>(value: &'a Value, query: &str) -> Result<Option<&'a Value>,
     })
 }
 
+pub(super) fn matched_id(
+    client: &Client,
+    query: &str,
+    credentials: &Credentials,
+) -> Result<Option<String>, Message> {
+    let results = request_json(auth(client.get(API), "nextmoe", credentials).query(&[
+        ("q", query),
+        ("limit", "20"),
+        ("nsfw", "true"),
+        ("include", "titles,companies"),
+    ]))?;
+    matching_work(&results, query)?
+        .map(|work| work_id(work).map(str::to_owned))
+        .transpose()
+}
+
 pub(super) fn aliases(
     client: &Client,
     query: &str,
@@ -159,16 +175,10 @@ pub(super) fn aliases(
     let id = if let Some(id) = id {
         id.to_owned()
     } else {
-        let results = request_json(auth(client.get(API), "nextmoe", credentials).query(&[
-            ("q", query),
-            ("limit", "20"),
-            ("nsfw", "true"),
-            ("include", "titles,companies"),
-        ]))?;
-        let Some(work) = matching_work(&results, query)? else {
+        let Some(id) = matched_id(client, query, credentials)? else {
             return Ok(Vec::new());
         };
-        work_id(work)?.to_owned()
+        id
     };
     let work = request_json(
         auth(client.get(format!("{API}/{id}")), "nextmoe", credentials)

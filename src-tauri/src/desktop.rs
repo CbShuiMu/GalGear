@@ -209,6 +209,8 @@ fn builder() -> tauri::Builder<tauri::Wry> {
             ai_summary::summarize_game,
             ai_summary::prepare_ai_route_map,
             crate::route_window::open_ai_route_map,
+            crate::route_window::lookup_walkthrough,
+            crate::route_window::open_walkthrough,
             crate::route_window::locate_route,
             crate::route_window::export_route,
             ai_summary::extract_game_media,

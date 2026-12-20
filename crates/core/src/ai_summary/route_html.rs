@@ -23,6 +23,12 @@ pub(super) fn data(graph: &Graph, title: &str, language: Language) -> Result<Val
             object.remove("kind");
         }
     }
+    decorate(&mut data, title, language);
+    data["validation"] = json!(validation);
+    Ok(data)
+}
+
+pub(super) fn decorate(data: &mut Value, title: &str, language: Language) {
     let mut ui = serde_json::Map::new();
     for key in [
         "hint",
@@ -53,8 +59,6 @@ pub(super) fn data(graph: &Graph, title: &str, language: Language) -> Result<Val
     data["ui"] = Value::Object(ui);
     data["title"] = json!(title);
     data["language"] = json!(language.code());
-    data["validation"] = json!(validation);
-    Ok(data)
 }
 
 pub(super) fn render(graph: &Graph, title: &str, language: Language) -> Result<String, Message> {
