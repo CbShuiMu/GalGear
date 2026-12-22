@@ -56,6 +56,32 @@ async function emptyHome() {
   };
 }
 
+test('library recursion defaults on and rescans only after saving', async () => {
+  const app = await emptyHome();
+  app.ui.dispatch('page', 'settings');
+  app.ui.dispatch('settings-section', 'library');
+  assert.match(app.html, /id="recursive-scan"[^>]*aria-checked="true"/);
+  for (const enabled of [false, true]) {
+    app.ui.dispatch('recursive-scan', '');
+    assert.ok(!app.requests.some(r => r.command === 'scan_library'));
+    app.settings.recursive_scan = enabled;
+    assert.deepEqual(app.reply('set_recursive_scan', app.settings), {enabled});
+    assert.equal(/id="recursive-scan"[^>]*aria-checked="true"/.test(app.html), enabled);
+    app.finishScan([]);
+  }
+});
+
+test('failed recursion save keeps the current search scope without scanning', async () => {
+  const app = await emptyHome();
+  app.ui.dispatch('page', 'settings');
+  app.ui.dispatch('settings-section', 'library');
+  app.ui.dispatch('recursive-scan', '');
+  const request = app.requests.find(r => r.command === 'set_recursive_scan');
+  app.ui.resolve(request.id, false, JSON.stringify({key: 'error.config_write', args: {detail: 'fixture failure'}}));
+  assert.match(app.html, /id="recursive-scan"[^>]*aria-checked="true"/);
+  assert.ok(!app.requests.some(r => r.command === 'scan_library'));
+});
+
 test('sound settings default on and keep the selected volume while muted', async () => {
   const app = await emptyHome();
   app.ui.dispatch('page', 'settings');

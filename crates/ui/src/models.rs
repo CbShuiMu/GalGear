@@ -73,6 +73,8 @@ pub(crate) struct Settings {
     #[serde(default)]
     pub(crate) platform: String,
     pub(crate) library_folders: Vec<String>,
+    #[serde(default = "true_value")]
+    pub(crate) recursive_scan: bool,
     #[serde(default)]
     pub(crate) manual_games: Vec<ManualGameId>,
     #[serde(default)]

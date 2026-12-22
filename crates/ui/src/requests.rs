@@ -30,6 +30,7 @@ pub(crate) enum Pending {
     AddFolders,
     Remove,
     Preferences,
+    RecursiveScan,
     Screenshot(String, u32),
     Tools,
     MagpieModes,

@@ -735,9 +735,14 @@
     "en-US": "Library folders"
   },
   "settings.folders_help": {
-    "zh-CN": "支持多个游戏库，包含子文件夹。",
-    "ja-JP": "複数のライブラリとサブフォルダーをスキャンできます。",
-    "en-US": "Scan multiple libraries, including subfolders."
+    "zh-CN": "关闭递归搜索后，只扫描各游戏库根目录下的一级子文件夹。",
+    "ja-JP": "再帰検索をオフにすると、各ライブラリ直下のフォルダーのみを検索します。",
+    "en-US": "With recursive search off, only folders directly under each library root are scanned."
+  },
+  "settings.recursive_scan": {
+    "zh-CN": "递归搜索子目录",
+    "ja-JP": "サブフォルダーを再帰的に検索",
+    "en-US": "Search subfolders recursively"
   },
   "settings.add_folder": {
     "zh-CN": "添加文件夹",

@@ -201,7 +201,7 @@ fn visit(
     unit: Option<&Path>,
     depth: usize,
     settings: &Settings,
-    seen: &mut HashSet<PathBuf>,
+    seen: &mut HashSet<(PathBuf, bool)>,
     result: &mut ScanResult,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(&ScanResult),
@@ -245,7 +245,9 @@ fn visit(
             return;
         }
     };
-    if !seen.insert(canonical.clone()) {
+    // 浅层扫描时，作为一级目录访问过的子库仍需以根目录身份枚举自己的一级目录。
+    let shallow_root = !settings.recursive_scan && depth == 0;
+    if !seen.insert((canonical, shallow_root)) {
         trace(dir, format_args!("skip reason=already_visited"));
         return;
     }
@@ -325,7 +327,7 @@ fn visit(
     children.sort();
     let executable = choose_executable(&files, stats, &trace);
     // 根目录可能混放安装包。普通游戏目录仍在发现 EXE 时停止下钻。
-    if depth == 0 || executable.is_none() {
+    if depth == 0 || (settings.recursive_scan && executable.is_none()) {
         let container =
             depth > 0 && (is_collection(&file_name(dir)) || looks_like_container(&children));
         let previous = result.games.len();
@@ -368,6 +370,9 @@ fn visit(
                 result.units_completed = (result.units_completed + 1).min(result.units_total);
                 progress(result);
             }
+        }
+        if shallow_root {
+            return;
         }
         let Some(candidate) = &executable else { return };
         if cancel.load(Ordering::Relaxed) {
@@ -1131,6 +1136,49 @@ mod tests {
             )
         );
         assert!(!result.games.iter().any(|g| g.title == "作二"));
+    }
+
+    #[test]
+    fn shallow_scan_limits_discovery_and_pending_cache_to_direct_children() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        file(&root.join("SetupGame.exe"));
+        file(&root.join("Pack/Translation/Game.exe"));
+        let mut settings = Settings {
+            library_folders: vec![display_path(root)],
+            ..Default::default()
+        };
+        let old = scan(&settings);
+        assert_eq!(old.games.len(), 1);
+        crate::game_setup::mark_new(&mut settings, &old.games, &Default::default());
+        settings.recursive_scan = false;
+        let fresh = scan(&settings);
+        assert_eq!(fresh.folders_scanned, 2);
+        assert!(fresh.games.is_empty());
+        assert!(
+            crate::catalog::merge(fresh.clone(), &old, &settings)
+                .games
+                .is_empty()
+        );
+        let edit = settings.game_edits.get_mut(&old.games[0].id).unwrap();
+        edit.setup_confirmed = true;
+        edit.setup_pending = false;
+        assert_eq!(crate::catalog::merge(fresh, &old, &settings).games.len(), 1);
+
+        file(&root.join("Direct/Game.exe"));
+        assert_eq!(
+            scan(&settings).games[0].folder,
+            display_path(&root.join("Direct"))
+        );
+        settings
+            .library_folders
+            .push(display_path(&root.join("Pack")));
+        for _ in 0..2 {
+            let result = scan(&settings);
+            assert_eq!(result.games.len(), 2);
+            assert_eq!(result.units_completed, result.units_total);
+            settings.library_folders.reverse();
+        }
     }
 
     #[test]

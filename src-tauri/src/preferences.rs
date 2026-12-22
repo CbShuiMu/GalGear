@@ -48,6 +48,17 @@ pub(crate) fn set_switch_sound(
 }
 
 #[tauri::command]
+pub(crate) fn set_recursive_scan(
+    enabled: bool,
+    state: State<'_, AppState>,
+) -> Result<Settings, Message> {
+    update(&state, |settings| {
+        settings.recursive_scan = enabled;
+        Ok(())
+    })
+}
+
+#[tauri::command]
 pub(crate) fn set_patch_tab(
     visible: bool,
     state: State<'_, AppState>,

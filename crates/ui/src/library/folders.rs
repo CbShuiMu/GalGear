@@ -34,7 +34,11 @@ pub(crate) fn added(app: &mut App, id: u32, result: LibraryFoldersResult) {
         return;
     }
     game_setup::refreshed(app);
-    // 正在扫描的任务持有旧目录快照，等它结束再合并补扫。
+    rescan(app);
+}
+
+/// 正在扫描的任务持有旧配置快照，等它结束再合并补扫。
+pub(crate) fn rescan(app: &mut App) {
     if app.library.scanning {
         app.library.rescan_pending = true;
     } else {

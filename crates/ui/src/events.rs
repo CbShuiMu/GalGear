@@ -589,16 +589,7 @@ pub fn fan_status_updated(payload: &str) {
 pub fn library_devices_changed() {
     APP.with(|state| {
         let mut app = state.borrow_mut();
-        if app.library.scanning {
-            app.library.rescan_pending = true;
-        } else {
-            crate::requests::issue(
-                &mut app,
-                crate::requests::Pending::BackgroundScan,
-                "scan_library",
-                serde_json::json!({}),
-            );
-        }
+        crate::library::folders::rescan(&mut app);
     });
 }
 

@@ -444,6 +444,9 @@ fn source_field(
 }
 fn library(html: &mut String, app: &App) {
     write!(html,r#"<section class="settings-card"><div class="panel-heading"><div><h2>{}</h2><p>{}</p></div><div class="library-settings-actions">{}{}</div></div>"#,t(app,"settings.folders"),t(app,"settings.folders_help"),button("import-open","",t(app,"import.button"),"database","secondary",app.busy()),button("choose-folder","",t(app,"settings.add_folder"),"create_new_folder","primary",app.busy())).unwrap();
+    let label = t(app, "settings.recursive_scan");
+    write!(html, r#"<div class="preference-row"><h3>{label}</h3><button id="recursive-scan" class="preference-switch" role="switch" aria-label="{label}" aria-checked="{}" data-action="recursive-scan" {}><span></span></button></div>"#,
+        app.settings.recursive_scan, if app.busy() { "disabled" } else { "" }).unwrap();
     for path in &app.settings.library_folders {
         write!(html,r#"<div class="folder-row"><span class="folder-symbol">{}</span><div><strong>{}</strong></div><span class="folder-actions">{}{}</span></div>"#,icon("folder"),esc(path),button("blocked-open",path,t(app,"library.blocked"),"block","quiet",app.busy()),button("remove-folder",path,t(app,"settings.remove_folder"),"close","quiet",app.busy())).unwrap();
     }

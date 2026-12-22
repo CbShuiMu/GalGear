@@ -243,6 +243,12 @@ pub(crate) fn dispatch(app: &mut App, action: &str, value: &str) -> bool {
                 );
             }
         }
+        "recursive-scan" => issue(
+            app,
+            Pending::RecursiveScan,
+            "set_recursive_scan",
+            json!({"enabled": !app.settings.recursive_scan}),
+        ),
         "patch-tab" => issue(
             app,
             Pending::Preferences,

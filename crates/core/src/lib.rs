@@ -48,6 +48,8 @@ pub struct Settings {
     pub platform: String,
     pub version: u32,
     pub library_folders: Vec<String>,
+    /// 关闭时仅从各库的直属子目录发现游戏，旧配置保持递归扫描。
+    pub recursive_scan: bool,
     pub cover_overrides: BTreeMap<String, String>,
     /// 用户选择的首页 Steam Logo URL；旧配置默认为空。
     pub home_logo_overrides: BTreeMap<String, String>,
@@ -123,6 +125,7 @@ impl Default for Settings {
             platform: std::env::consts::OS.into(),
             version: 1,
             library_folders: Vec::new(),
+            recursive_scan: true,
             cover_overrides: BTreeMap::new(),
             home_logo_overrides: BTreeMap::new(),
             card_size: 200,

@@ -468,6 +468,13 @@ pub fn resolve(id: u32, success: bool, payload: &str) {
                             );
                         }
                     }
+                    Pending::RecursiveScan => {
+                        let settings: Settings =
+                            serde_json::from_str(payload).map_err(|e| e.to_string())?;
+                        app.settings.recursive_scan = settings.recursive_scan;
+                        app.library.scan_setting_request = app.requests.next_id();
+                        crate::library::folders::rescan(&mut app);
+                    }
                     Pending::Preferences | Pending::Tools => {
                         apply_settings(
                             &mut app,

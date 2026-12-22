@@ -84,6 +84,7 @@ impl Default for App {
                 show_collections: true,
                 switch_sound_enabled: true,
                 switch_sound_volume: crate::models::default_switch_volume(),
+                recursive_scan: true,
                 show_patches: true,
                 ..Default::default()
             },
@@ -130,6 +131,9 @@ impl App {
 thread_local! { pub(crate) static APP: RefCell<App> = RefCell::new(App::default()); }
 
 pub(crate) fn apply_settings(app: &mut App, mut settings: Settings, request_id: u32) {
+    if request_id < app.library.scan_setting_request {
+        settings.recursive_scan = app.settings.recursive_scan;
+    }
     if request_id < app.library.display_request {
         settings
             .library_display_mode

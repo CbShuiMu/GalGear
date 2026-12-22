@@ -345,6 +345,15 @@ pub fn merge_with_diagnostics(
                 .get(&game.id)
                 .is_some_and(|edit| edit.setup_pending && !edit.setup_confirmed)
         {
+            // 浅层扫描只恢复任一已配置库的直属子目录，避免旧缓存重新带回补丁目录。
+            if !settings.recursive_scan
+                && !Path::new(&game.folder).parent().is_some_and(|parent| {
+                    libraries.contains(&crate::config::path_key(&display_path(parent)))
+                })
+            {
+                report(game, "outside_scan_depth");
+                continue;
+            }
             if populated_roots.contains(&crate::config::path_key(&game.folder)) {
                 report(game, "superseded_root");
                 continue;

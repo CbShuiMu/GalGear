@@ -303,6 +303,7 @@ fn builder() -> tauri::Builder<tauri::Wry> {
             metadata::title_refresh::refresh_title_metadata,
             game_details::set_play_status,
             preferences::set_switch_sound,
+            preferences::set_recursive_scan,
             preferences::set_patch_tab,
             preferences::set_collection_tab,
             game_details::edit_metadata,

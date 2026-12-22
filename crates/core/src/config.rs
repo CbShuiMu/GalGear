@@ -174,6 +174,18 @@ mod tests {
     }
 
     #[test]
+    fn recursive_scan_defaults_on_and_saves_disabled() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(dir.path().join("config.json"));
+        fs::write(&store.path, r#"{"version":1}"#).unwrap();
+        let mut settings = store.load().unwrap();
+        assert!(settings.recursive_scan);
+        settings.recursive_scan = false;
+        store.save(&settings).unwrap();
+        assert!(!store.load().unwrap().recursive_scan);
+    }
+
+    #[test]
     fn library_card_size_defaults_for_old_configs_and_survives_reopening() {
         let dir = tempfile::tempdir().unwrap();
         let store = ConfigStore::new(dir.path().join("config.json"));
