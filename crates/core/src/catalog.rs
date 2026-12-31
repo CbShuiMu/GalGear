@@ -371,9 +371,14 @@ pub fn merge_with_diagnostics(
     }
     for manual in &settings.manual_games {
         let mut pinned = manual.clone();
-        if let Some(cached) = old_by_id.get(manual.id.as_str()) {
-            pinned.cover.clone_from(&cached.cover);
-            pinned.cover_artwork.clone_from(&cached.cover_artwork);
+        // 固定手动标题和启动项，但不要用旧缓存覆盖本次重新读取的封面。
+        let refreshed = positions
+            .get(&manual.id)
+            .map(|&index| &fresh.games[index])
+            .filter(|game| game.cover.is_some());
+        if let Some(source) = refreshed.or_else(|| old_by_id.get(manual.id.as_str()).copied()) {
+            pinned.cover.clone_from(&source.cover);
+            pinned.cover_artwork.clone_from(&source.cover_artwork);
         }
         if let Some(&index) = positions.get(&manual.id) {
             fresh.games[index] = pinned;

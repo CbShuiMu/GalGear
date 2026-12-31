@@ -230,6 +230,28 @@ pub(crate) async fn choose_cover(
     persist_game(&state, game).map(Some)
 }
 
+fn cache_matches(path: &std::path::Path, key: &str) -> bool {
+    use sha2::Digest;
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut digest = sha2::Sha256::new();
+    std::io::copy(&mut file, &mut digest).is_ok() && format!("{:x}", digest.finalize()) == key
+}
+
+/// 导入包中的图片可能只保存在渲染目录。原图仍有效时，避免被目录里的通用图片替换。
+pub(crate) fn preserve_imported_cover(game: &mut Game, imported: &Game, cache: &std::path::Path) {
+    use galgear_core::cover_art;
+    let Some(key) = cover_art::source_key(imported) else {
+        return;
+    };
+    let path = cover_art::image_path(cache, key);
+    if cache_matches(&path, key) {
+        game.cover.clone_from(&imported.cover);
+        game.cover_artwork.clone_from(&imported.cover_artwork);
+    }
+}
+
 pub(crate) fn prepare_cover(game: &mut Game, cache: &std::path::Path) -> Result<(), Message> {
     use sha2::Digest;
     use std::io::Write;
@@ -242,7 +264,8 @@ pub(crate) fn prepare_cover(game: &mut Game, cache: &std::path::Path) -> Result<
         std::fs::create_dir_all(cache).map_err(|e| Message::detail("error.image", e))?;
         let key = format!("{:x}", sha2::Sha256::digest(&bytes));
         let path = cache.join(format!("{key}.jpg"));
-        if !path.exists() {
+        // 同名文件可能在异常退出或迁移后残缺。仅当内容与新生成的封面一致时复用。
+        if !cache_matches(&path, &key) {
             let mut file = tempfile::NamedTempFile::new_in(cache)
                 .map_err(|e| Message::detail("error.image", e))?;
             file.write_all(&bytes)
@@ -250,11 +273,8 @@ pub(crate) fn prepare_cover(game: &mut Game, cache: &std::path::Path) -> Result<
             file.as_file()
                 .sync_all()
                 .map_err(|e| Message::detail("error.image", e))?;
-            match file.persist_noclobber(&path) {
-                Ok(_) => {}
-                Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(e) => return Err(Message::detail("error.image", e)),
-            }
+            file.persist(&path)
+                .map_err(|e| Message::detail("error.image", e))?;
         }
         game.cover = Some(format!("http://galgear-cover.localhost/{key}"));
     }
@@ -359,6 +379,36 @@ mod tests {
         assert_eq!(repeat.path, first.path);
         assert!(cache_source_cover(b"not an image", temp.path()).is_err());
         assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn refresh_preserves_intact_import_and_rebuilds_missing_or_corrupt_cache() {
+        let temp = tempfile::tempdir().unwrap();
+        let cache = temp.path().join("rendered");
+        let mut imported =
+            catalog::manual_game(&temp.path().join("game.exe"), "Game".into()).unwrap();
+        imported.cover = Some("data:image/jpeg;base64,YWJj".into());
+        prepare_cover(&mut imported, &cache).unwrap();
+        let path = galgear_core::cover_art::image_path(
+            &cache,
+            galgear_core::cover_art::source_key(&imported).unwrap(),
+        );
+        let mut fresh = imported.clone();
+        fresh.cover = Some("data:image/jpeg;base64,ZGVm".into());
+        preserve_imported_cover(&mut fresh, &imported, &cache);
+        assert_eq!(fresh.cover, imported.cover);
+        for damaged in [false, true] {
+            if damaged {
+                std::fs::write(&path, b"bad").unwrap();
+            } else {
+                std::fs::remove_file(&path).unwrap();
+            }
+            fresh.cover = Some("data:image/jpeg;base64,YWJj".into());
+            preserve_imported_cover(&mut fresh, &imported, &cache);
+            prepare_cover(&mut fresh, &cache).unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), b"abc");
+            assert_eq!(fresh.cover, imported.cover);
+        }
     }
 
     #[test]

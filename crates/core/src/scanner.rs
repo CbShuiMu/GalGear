@@ -187,6 +187,25 @@ pub fn scan_with_diagnostics(
             }
         }
     }
+    // 手动添加和第三方导入的游戏可能不在任何扫描根目录内。仅主动刷新时补读，
+    // 没有可用图片则留给合并阶段保留原记录，不把离线目录当成新发现的游戏。
+    if !reuse_files {
+        for manual in &settings.manual_games {
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            if grouped.contains_key(&manual.id) || crate::catalog::is_excluded(manual, settings) {
+                continue;
+            }
+            let dir = Path::new(&manual.folder);
+            if let Some(cover) = read_cover(settings.cover_overrides.get(&manual.id), dir, dir) {
+                let mut game = manual.clone();
+                game.cover = Some(cover);
+                game.cover_artwork = None;
+                grouped.insert(game.id.clone(), game);
+            }
+        }
+    }
     result.games = grouped.into_values().collect();
     result
         .games
@@ -475,18 +494,7 @@ fn visit(
             result.games.push(game);
             progress(result);
         } else {
-            let cover = settings
-                .cover_overrides
-                .get(&id)
-                .and_then(|path| poster_data(Path::new(path)).ok())
-                .or_else(|| find_cover(dir).and_then(|p| poster_data(&p).ok()))
-                .or_else(|| {
-                    if folder != dir {
-                        find_cover(folder).and_then(|p| poster_data(&p).ok())
-                    } else {
-                        None
-                    }
-                });
+            let cover = read_cover(settings.cover_overrides.get(&id), dir, folder);
             result.games.push(Game {
                 id,
                 title,
@@ -698,6 +706,19 @@ fn detect_engine(files: &[PathBuf], children: &[PathBuf]) -> String {
         "unknown"
     }
     .into()
+}
+
+fn read_cover(selected: Option<&String>, dir: &Path, folder: &Path) -> Option<String> {
+    selected
+        .and_then(|path| poster_data(Path::new(path)).ok())
+        .or_else(|| find_cover(dir).and_then(|p| poster_data(&p).ok()))
+        .or_else(|| {
+            if folder != dir {
+                find_cover(folder).and_then(|p| poster_data(&p).ok())
+            } else {
+                None
+            }
+        })
 }
 
 fn find_cover(folder: &Path) -> Option<PathBuf> {

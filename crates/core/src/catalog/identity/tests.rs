@@ -85,6 +85,47 @@ fn full_refresh_reloads_files_without_changing_relocated_identity() {
 }
 
 #[test]
+fn full_refresh_rebuilds_manual_covers_inside_and_outside_libraries() {
+    let (temp, mut settings, _) = fixture();
+    let manual = settings.manual_games[0].clone();
+    let local = std::path::Path::new(&manual.folder).join("cover.jpg");
+    let custom = temp.path().join("custom.png");
+    for (path, color) in [(&local, [255, 0, 0]), (&custom, [0, 0, 255])] {
+        image::RgbImage::from_pixel(8, 8, image::Rgb(color))
+            .save(path)
+            .unwrap();
+    }
+    let mut previous = ScanResult {
+        games: vec![manual.clone()],
+        ..Default::default()
+    };
+    previous.games[0].cover = Some("stale-cache".into());
+    let refresh = |settings: &Settings| {
+        let fresh = scanner::scan_refresh(settings, &previous, &Default::default(), &mut |_| {});
+        catalog::merge(fresh, &previous, settings)
+    };
+    let merged = refresh(&settings);
+    assert_eq!(
+        merged.games[0].cover,
+        Some(scanner::poster_data(&local).unwrap())
+    );
+    assert_eq!(merged.games[0].title, manual.title);
+    settings.library_folders.clear();
+    settings
+        .cover_overrides
+        .insert(manual.id.clone(), display_path(&custom));
+    let merged = refresh(&settings);
+    assert_eq!(merged.games.len(), 1);
+    assert_eq!(
+        merged.games[0].cover,
+        Some(scanner::poster_data(&custom).unwrap())
+    );
+    fs::remove_file(custom).unwrap();
+    fs::remove_file(local).unwrap();
+    assert_eq!(refresh(&settings).games[0].cover, previous.games[0].cover);
+}
+
+#[test]
 fn distinct_manual_executables_in_one_folder_survive_both_scan_modes() {
     let (_temp, mut settings, scanned) = fixture();
     let path = std::path::Path::new(scanned.games[0].executable.as_ref().unwrap());

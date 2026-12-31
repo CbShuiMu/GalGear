@@ -280,6 +280,37 @@ fn sqlite_views_cannot_impersonate_a_games_table() {
 }
 
 #[test]
+fn refresh_recovers_imported_cover_without_a_library_root() {
+    let temp = tempfile::tempdir().unwrap();
+    let original = game(temp.path());
+    let archive = temp.path().join("games.zip");
+    crate::potatovn::export(
+        &archive,
+        std::slice::from_ref(&original),
+        &Settings::default(),
+        temp.path(),
+    )
+    .unwrap();
+    let mut settings = Settings::default();
+    let plan = read(Source::Potato, &archive, &settings, &[]).unwrap();
+    let previous = crate::ScanResult {
+        games: merge(&plan, &mut settings, &[]),
+        ..Default::default()
+    };
+    let path = Path::new(&original.folder).join("cover.jpg");
+    image::RgbImage::new(8, 12).save(&path).unwrap();
+    let fresh =
+        crate::scanner::scan_refresh(&settings, &previous, &Default::default(), &mut |_| {});
+    let merged = catalog::merge(fresh, &previous, &settings);
+    assert_eq!(merged.games.len(), 1);
+    assert_eq!(merged.games[0].id, previous.games[0].id);
+    assert_eq!(
+        merged.games[0].cover,
+        Some(crate::scanner::poster_data(&path).unwrap())
+    );
+}
+
+#[test]
 fn scanning_an_imported_folder_reuses_its_identity() {
     let temp = tempfile::tempdir().unwrap();
     let game = game(temp.path());

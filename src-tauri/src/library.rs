@@ -142,9 +142,19 @@ async fn run_scan(
         );
         scan_log::stage(scan_id, "traversal", started);
         let covers = std::time::Instant::now();
+        let imported: std::collections::HashMap<_, _> = settings.manual_games.iter()
+            .filter(|game| game.cover.is_some() && !settings.cover_overrides.contains_key(&game.id))
+            .map(|game| (game.id.as_str(), game))
+            .collect();
         log::info!("scan_candidates scan={scan_id} count={} cancelled={}",
             result.games.len(), cancel.load(Ordering::Relaxed));
         for game in &mut result.games {
+            if let Some(original) = imported.get(game.id.as_str())
+                && game.cover != original.cover
+                && game.cover.as_deref().is_some_and(|url| url.starts_with("data:image/"))
+            {
+                crate::covers::preserve_imported_cover(game, original, &cover_dir);
+            }
             if let Err(e) = prepare_cover(game, &cover_dir) {
                 log::warn!("scan_cover_error scan={scan_id} id={} code={}", game.id, e.key);
                 result.warnings.push(e);
