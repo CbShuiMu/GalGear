@@ -1,5 +1,6 @@
 //! Content-addressed artwork: publish both images before committing a completion marker.
 use crate::Game;
+pub mod index;
 use image::{DynamicImage, GenericImageView, codecs::jpeg::JpegEncoder, imageops::FilterType};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

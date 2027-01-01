@@ -222,6 +222,7 @@ fn commit(
             log::warn!("setup_catalog_cache_failed key={}", error.key);
             warning = Some(error);
         }
+        crate::covers::record_index(&state.store.path, &updated.games, &[]);
         *catalog = updated;
     }
     items.extend(successes);

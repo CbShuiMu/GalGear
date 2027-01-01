@@ -121,6 +121,7 @@ impl AppState {
             &mut cached,
         );
         record_startup_stage("patch_recovery", &mut stage);
+        let cover_dir = store.path.with_file_name("covers").join("rendered");
         for game in &mut cached.games {
             if game.cover.is_none()
                 && let Some(path) = settings.cover_overrides.get(&game.id)
@@ -130,12 +131,22 @@ impl AppState {
                     Err(error) => game.metadata_warning = Some(error),
                 }
             }
-            let _ = prepare_cover(game, &store.path.with_file_name("covers").join("rendered"));
+        }
+        match galgear_core::cover_art::index::restore_missing(&cover_dir, &mut cached.games) {
+            Ok(count) if count > 0 => log::info!("startup_cover_index_restored count={count}"),
+            Ok(_) => {}
+            Err(error) => cached.warnings.push(error),
+        }
+        for game in &mut cached.games {
+            if let Err(error) = prepare_cover(game, &cover_dir) {
+                cached.warnings.push(error);
+            }
             catalog::apply_edits(game, &settings);
             if let Some(record) = play_records.get(&game.id) {
                 record.apply(game);
             }
         }
+        crate::covers::record_index(&store.path, &cached.games, &[]);
         record_startup_stage("covers", &mut stage);
         library::repair_scan_duplicates(&store.path, &settings, &mut cached)?;
         record_startup_stage("duplicate_repair", &mut stage);
@@ -207,17 +218,38 @@ pub(crate) fn persist_game(state: &AppState, mut game: Game) -> Result<Game, Mes
         &mut game,
         &state.store.path.with_file_name("covers").join("rendered"),
     )?;
+    commit_game(state, game, false)
+}
+
+/// 只有明确重置才删除索引，普通资料编辑中的空值不能清除封面。
+pub(crate) fn persist_cover_reset(state: &AppState, mut game: Game) -> Result<Game, Message> {
+    game.cover = None;
+    game.cover_artwork = None;
+    commit_game(state, game, true)
+}
+
+fn commit_game(state: &AppState, mut game: Game, reset_cover: bool) -> Result<Game, Message> {
     let mut list = state
         .catalog
         .lock()
         .map_err(|_| Message::new("error.catalog_state"))?;
-    if let Some(entry) = list.games.iter_mut().find(|g| g.id == game.id) {
-        game.aliases.clone_from(&entry.aliases);
-        game.playtime_seconds = entry.playtime_seconds;
-        game.last_played = entry.last_played;
-        *entry = game.clone();
+    let Some(entry) = list.games.iter_mut().find(|g| g.id == game.id) else {
+        return Err(Message::new("error.game_missing"));
+    };
+    if !reset_cover && game.cover.is_none() {
+        game.cover.clone_from(&entry.cover);
+        game.cover_artwork.clone_from(&entry.cover_artwork);
     }
+    game.aliases.clone_from(&entry.aliases);
+    game.playtime_seconds = entry.playtime_seconds;
+    game.last_played = entry.last_played;
+    *entry = game.clone();
     catalog::save(&state.store.path.with_file_name("catalog.json"), &list)?;
+    if reset_cover {
+        crate::covers::record_index(&state.store.path, &[], std::slice::from_ref(&game.id));
+    } else if game.cover.is_some() {
+        crate::covers::record_index(&state.store.path, std::slice::from_ref(&game), &[]);
+    }
     Ok(game)
 }
 
@@ -257,6 +289,34 @@ mod tests {
         let executable = folder.join("game.exe");
         fs::write(&executable, []).unwrap();
         catalog::manual_game(&executable, name.into()).unwrap()
+    }
+
+    #[test]
+    fn startup_recovers_missing_cover_until_it_is_explicitly_reset() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("config");
+        let mut game = summary_game(temp.path(), "cover-recovery");
+        let path = data.join("catalog.json");
+        let list = ScanResult {
+            games: vec![game.clone()],
+            ..Default::default()
+        };
+        catalog::save(&path, &list).unwrap();
+        let state = AppState::load(data.clone()).unwrap();
+        game.cover = Some("data:image/jpeg;base64,YWJj".into());
+        let saved = super::persist_game(&state, game).unwrap();
+        drop(state);
+        // 模拟目录记录丢失，只有独立索引和原图缓存仍存在。
+        catalog::save(&path, &list).unwrap();
+        let state = AppState::load(data.clone()).unwrap();
+        let recovered = state.catalog.lock().unwrap().games[0].clone();
+        assert_eq!(recovered.cover, saved.cover);
+        let edited = super::persist_game(&state, list.games[0].clone()).unwrap();
+        assert_eq!(edited.cover, saved.cover);
+        super::persist_cover_reset(&state, recovered).unwrap();
+        drop(state);
+        let state = AppState::load(data).unwrap();
+        assert!(state.catalog.lock().unwrap().games[0].cover.is_none());
     }
 
     #[test]

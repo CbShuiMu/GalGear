@@ -308,8 +308,21 @@ pub fn merge_with_diagnostics(
         old_by_id.entry(game.id.as_str()).or_insert(game);
     }
     let mut positions = HashMap::new();
+    let mut retained_covers = 0;
     for (index, game) in fresh.games.iter().enumerate() {
         positions.entry(game.id.clone()).or_insert(index);
+        if game.cover.is_none()
+            && old_by_id
+                .get(game.id.as_str())
+                .is_some_and(|old| old.cover.is_some())
+        {
+            retained_covers += 1;
+        }
+    }
+    if retained_covers > 0 {
+        fresh
+            .warnings
+            .push(Message::new("warnings.cover_retained").arg("count", retained_covers));
     }
     let manual_ids: HashSet<_> = settings
         .manual_games
@@ -389,6 +402,11 @@ pub fn merge_with_diagnostics(
     }
     for game in &mut fresh.games {
         if let Some(cached) = old_by_id.get(game.id.as_str()) {
+            // 扫描没有读到原图不代表用户清除了封面。主动重置直接更新目录，不经过合并。
+            if game.cover.is_none() && cached.cover.is_some() {
+                game.cover.clone_from(&cached.cover);
+                game.cover_artwork.clone_from(&cached.cover_artwork);
+            }
             game.aliases.clone_from(&cached.aliases);
             game.playtime_seconds = cached.playtime_seconds;
             game.last_played = cached.last_played;

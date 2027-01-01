@@ -133,6 +133,7 @@ pub(crate) async fn confirm_library_import(
         if let Err(e) = catalog::save(&state.store.path.with_file_name("catalog.json"), &list) {
             list.warnings.push(e);
         }
+        crate::covers::record_index(&state.store.path, &added, &[]);
         if let Err(e) = playtime::save(&state.store.path.with_file_name("playtime.json"), &records)
         {
             list.warnings.push(e);

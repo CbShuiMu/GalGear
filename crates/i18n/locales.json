@@ -1089,6 +1089,11 @@
     "ja-JP": "GalGear デスクトップアプリから開いてください。",
     "en-US": "Open this interface through the GalGear desktop application."
   },
+  "warnings.cover_retained": {
+    "zh-CN": "扫描未能读取 {count} 款游戏的封面，已保留原有封面关联。请检查原图路径和读取权限。",
+    "ja-JP": "{count} 件のゲームのカバーを読み込めなかったため、以前の関連付けを保持しました。元画像のパスとアクセス権を確認してください。",
+    "en-US": "The scan could not read covers for {count} games. Previous cover links were kept. Check the original image paths and read permissions."
+  },
   "warnings.library": {
     "zh-CN": "游戏库无法访问：{path}",
     "ja-JP": "ライブラリにアクセスできません: {path}",

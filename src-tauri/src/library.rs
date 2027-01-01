@@ -148,6 +148,15 @@ async fn run_scan(
             .collect();
         log::info!("scan_candidates scan={scan_id} count={} cancelled={}",
             result.games.len(), cancel.load(Ordering::Relaxed));
+        let previous_ids: std::collections::HashSet<_> = previous.games.iter()
+            .filter(|game| game.cover.is_some()).map(|game| game.id.as_str()).collect();
+        // 已有记录在合并时使用最新内存值；只有缺失记录才使用独立索引。
+        let missing = result.games.iter_mut().filter(|g| !previous_ids.contains(g.id.as_str()));
+        match galgear_core::cover_art::index::restore_missing(&cover_dir, missing) {
+            Ok(count) if count > 0 => log::info!("scan_cover_index_restored scan={scan_id} count={count}"),
+            Ok(_) => {}
+            Err(error) => result.warnings.push(error),
+        }
         for game in &mut result.games {
             if let Some(original) = imported.get(game.id.as_str())
                 && game.cover != original.cover
@@ -165,8 +174,13 @@ async fn run_scan(
     })
     .await;
     let (mut fresh, stats) = result.map_err(|e| Message::detail("error.scan", e))?;
-    {
-        let current = state
+    let (catalog, audit, merge_ms, saving) = {
+        let mut settings = state
+            .settings
+            .lock()
+            .map_err(|_| Message::new("error.config_state"))?;
+        // 封面变更检查与目录提交共用同一把锁，避免扫描覆盖刚完成的重置。
+        let mut current = state
             .catalog
             .lock()
             .map_err(|_| Message::new("error.catalog_state"))?;
@@ -184,16 +198,6 @@ async fn run_scan(
                 game.cover_artwork.clone_from(&updated.cover_artwork);
             }
         }
-    }
-    let (catalog, audit, merge_ms, saving) = {
-        let mut settings = state
-            .settings
-            .lock()
-            .map_err(|_| Message::new("error.config_state"))?;
-        let mut current = state
-            .catalog
-            .lock()
-            .map_err(|_| Message::new("error.catalog_state"))?;
         let mut next = settings.clone();
         let merge_started = std::time::Instant::now();
         let mut audit = scan_log::Audit::new(&fresh, &current, &settings);
@@ -211,9 +215,17 @@ async fn run_scan(
             *settings = next;
         }
         catalog::save(&state.store.path.with_file_name("catalog.json"), &catalog)?;
+        crate::covers::record_index(&state.store.path, &catalog.games, &[]);
         *current = catalog.clone();
         (catalog, audit, merge_ms, saving)
     };
+    if let Some(warning) = catalog
+        .warnings
+        .iter()
+        .find(|w| w.key == "warnings.cover_retained")
+    {
+        log::warn!("scan_cover_fallback scan={scan_id} full={full} {warning}");
+    }
     log::info!("scan_stage scan={scan_id} stage=merge elapsed_ms={merge_ms}");
     scan_log::stage(scan_id, "save", saving);
     // 只报告已提交的结果，旧目录的磁盘检查和日志写入都在释放锁后执行。
@@ -720,6 +732,8 @@ fn remove_folder(state: &AppState, path: &str) -> Result<RemovedLibrary, Message
         *settings = next;
 
         // 下载封面也要取得目录锁并重新确认条目，迟到的结果无法重建已清理的封面。
+        let mut detached_ids: std::collections::BTreeSet<_> =
+            list.games.iter().map(|g| g.id.clone()).collect();
         for folder in catalog::detach_library_games(&mut list, &settings, path) {
             if let Err(error) = providers::remove_local_cover(&folder) {
                 let failure = Message::detail("error.library_cover_cleanup", error)
@@ -728,6 +742,10 @@ fn remove_folder(state: &AppState, path: &str) -> Result<RemovedLibrary, Message
                 warning.get_or_insert(failure);
             }
         }
+        for game in &list.games {
+            detached_ids.remove(&game.id);
+        }
+        crate::covers::record_index(&state.store.path, &[], &detached_ids);
         let cache_warning =
             catalog::save(&state.store.path.with_file_name("catalog.json"), &list).err();
         warning = warning.or(cache_warning);

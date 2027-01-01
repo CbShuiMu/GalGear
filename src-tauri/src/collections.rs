@@ -130,6 +130,9 @@ pub(crate) fn change_games(
     let mut playtime_warning = None;
     if matches!(operation, "exclude" | "restore") {
         state.scan.forget(&forgotten);
+        if !forgotten.is_empty() {
+            crate::covers::record_index(&state.store.path, &[], &forgotten);
+        }
         if !forgotten.is_empty()
             && let Some(records) = records.as_mut()
         {

@@ -4,7 +4,12 @@ use crate::{
     state::persist_game, state::snapshot,
 };
 use base64::Engine;
-use galgear_core::{Game, data_sources::Cover, providers, scanner};
+use galgear_core::{
+    Game,
+    cover_art::index::{self, cache_matches},
+    data_sources::Cover,
+    providers, scanner,
+};
 use galgear_i18n::{Message, tr};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -230,13 +235,16 @@ pub(crate) async fn choose_cover(
     persist_game(&state, game).map(Some)
 }
 
-fn cache_matches(path: &std::path::Path, key: &str) -> bool {
-    use sha2::Digest;
-    let Ok(mut file) = std::fs::File::open(path) else {
-        return false;
-    };
-    let mut digest = sha2::Sha256::new();
-    std::io::copy(&mut file, &mut digest).is_ok() && format!("{:x}", digest.finalize()) == key
+/// 在目录提交后同步派生索引。索引失败不能将已完成的主记录写入报告为失败。
+pub(crate) fn record_index<'a>(
+    config: &std::path::Path,
+    games: &[Game],
+    forgotten: impl IntoIterator<Item = &'a String>,
+) {
+    let cache = config.with_file_name("covers").join("rendered");
+    if let Err(error) = index::update(&cache, games, forgotten) {
+        log::warn!("cover_index_update_failed code={}", error.key);
+    }
 }
 
 /// 导入包中的图片可能只保存在渲染目录。原图仍有效时，避免被目录里的通用图片替换。
@@ -322,18 +330,21 @@ pub(crate) async fn reset_cover(
     state: State<'_, AppState>,
     app: tauri::AppHandle,
 ) -> Result<Game, Message> {
-    let mut game = find_game(&state, &id)?;
+    let game = find_game(&state, &id)?;
     update(&state, |s| {
         s.cover_overrides.remove(&id);
+        if let Some(manual) = s.manual_games.iter_mut().find(|game| game.id == id) {
+            manual.cover = None;
+            manual.cover_artwork = None;
+        }
         Ok(())
     })?;
-    game.cover = None;
     let url = game
         .metadata
         .as_ref()
         .map(|m| m.url.clone())
         .filter(|u| !u.is_empty());
-    let game = persist_game(&state, game)?;
+    let game = crate::state::persist_cover_reset(&state, game)?;
     if let Some(url) = url {
         crate::metadata::select_metadata(id, url, None, None, app).await
     } else {
